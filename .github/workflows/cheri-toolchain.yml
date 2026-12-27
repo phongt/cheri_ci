@@ -1,0 +1,99 @@
+name: cheri-morello-toolchain
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  morello-purecap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      CHERIBUILD_REF: c7cc57c3c40259d491c8682cc4f332762dcce164
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker image prune -af
+          df -h /
+      - name: Set toolchain folder
+        run: echo "CHERI_ROOT=$HOME/cheri-root-ci" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - name: Fetch cheribuild
+        run: |
+          rm -rf cheribuild
+          git clone https://github.com/CTSRD-CHERI/cheribuild.git
+          git -C cheribuild checkout "$CHERIBUILD_REF"
+      - name: Build Docker image
+        run: |
+          docker build --pull -t cheri-build ci/
+          docker system df
+          df -h /
+      - name: Clean toolchain folder
+        run: |
+          rm -rf "$CHERI_ROOT"
+          mkdir -p "$CHERI_ROOT"
+      - name: Build LLVM, musl and compiler-rt (C)
+        run: |
+          ci/in-docker.sh ./cheribuild/cheribuild.py muslc-linux-morello-purecap -d -f --make-jobs 4 \
+            --morello-llvm-native/build-minimal-toolchain \
+            --source-root /cheri
+      - name: Remove build objects (LLVM and musl)
+        run: |
+          rm -rf "$CHERI_ROOT/build"
+          df -h /
+      - name: Build libunwind, libc++abi, libc++ (C++)
+        run: ci/in-docker.sh ci/build-cxx-runtimes.sh
+      - name: Build busybox linux morello purecap
+        run: |
+          ci/in-docker.sh ./cheribuild/cheribuild.py busybox-linux-morello-purecap -f --make-jobs 4 \
+            --morello-llvm-native/build-minimal-toolchain \
+            --source-root /cheri
+      - name: Remove build objects (C++ and BusyBox)
+        run: |
+          rm -rf "$CHERI_ROOT/build"
+          df -h /
+      - name: Record versions
+        run: |
+          for d in "$CHERI_ROOT"/*/; do
+            if [ -d "$d/.git" ]; then
+              echo "$(basename "$d") $(git -C "$d" rev-parse HEAD)"
+            fi
+          done > versions.txt
+      - name: Remove sources no longer needed
+        run: |
+          rm -rf "$CHERI_ROOT/linux-kernel" "$CHERI_ROOT/morello-llvm-project"
+          df -h /
+      - name: Build cheri alliance qemu
+        run: |
+          ci/in-docker.sh ./cheribuild/cheribuild.py cheri-alliance-qemu -d -f --make-jobs 4 \
+            --cheri-alliance-qemu/targets=morello-softmmu \
+            --cheri-alliance-qemu/no-use-lto \
+            --source-root /cheri
+      - name: Remove build objects (QEMU)
+        run: |
+          rm -rf "$CHERI_ROOT/build"
+          df -h /
+      - name: Add QEMU version
+        run: |
+          echo "cheri-alliance-qemu $(git -C "$CHERI_ROOT/cheri-alliance-qemu" rev-parse HEAD)" >> versions.txt
+      - name: Smoke test (compile and link)
+        run: ci/in-docker.sh ci/smoke.sh
+      - name: Disk use
+        if: always()
+        run: |
+          df -h /
+          du -sh "$CHERI_ROOT"/* || true
+      - name: Package
+        run: |
+          tar -C "$CHERI_ROOT/output" -czf cheri-morello-toolchain.tar.gz \
+            morello-sdk cheri-alliance-sdk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cheri-morello-toolchain
+          path: |
+            cheri-morello-toolchain.tar.gz
+            versions.txt
+          retention-days: 14
+          compression-level: 0

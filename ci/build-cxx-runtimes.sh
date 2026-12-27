@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+. "$(dirname "$0")/env.sh"
+SRC="$CHERI_ROOT/morello-llvm-project/runtimes"
+BUILD="$CHERI_ROOT/build/cxx-runtimes-morello-purecap"
+
+# Ensure Clang's resource-dir finds compiler-rt builtins in the sysroot
+mkdir -p "$CHERI_ROOT/output/morello-sdk/lib/clang/17/lib"
+ln -sfn "$SYSROOT/lib/linux" "$CHERI_ROOT/output/morello-sdk/lib/clang/17/lib/linux"
+
+rm -rf "$BUILD"
+
+LINKER_FLAGS="-fuse-ld=lld -L$SYSROOT/lib -L$SYSROOT/usr/lib"
+
+cmake -G Ninja -S "$SRC" -B "$BUILD" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+  -DCMAKE_SYSROOT="$SYSROOT" -DCMAKE_INSTALL_PREFIX="$SYSROOT/usr" \
+  -DCMAKE_C_COMPILER="$SDK/clang" -DCMAKE_CXX_COMPILER="$SDK/clang++" \
+  -DCMAKE_ASM_COMPILER="$SDK/clang" \
+  -DCMAKE_C_COMPILER_TARGET=$TRIPLE -DCMAKE_CXX_COMPILER_TARGET=$TRIPLE \
+  -DCMAKE_ASM_COMPILER_TARGET=$TRIPLE \
+  -DCMAKE_C_FLAGS="$ARCH_FLAGS" -DCMAKE_CXX_FLAGS="$ARCH_FLAGS" \
+  -DCMAKE_ASM_FLAGS="$ARCH_FLAGS" \
+  -DCMAKE_EXE_LINKER_FLAGS="$LINKER_FLAGS" \
+  -DCMAKE_SHARED_LINKER_FLAGS="$LINKER_FLAGS" \
+  -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+  -DLLVM_ENABLE_RUNTIMES="libunwind;libcxxabi;libcxx" \
+  -DLIBUNWIND_ENABLE_SHARED=ON -DLIBUNWIND_ENABLE_STATIC=ON \
+  -DLIBCXXABI_ENABLE_SHARED=ON -DLIBCXXABI_ENABLE_STATIC=ON \
+  -DLIBCXX_ENABLE_SHARED=ON -DLIBCXX_ENABLE_STATIC=ON \
+  -DLIBCXX_HAS_MUSL_LIBC=ON \
+  -DLIBCXXABI_HAS_CXA_THREAD_ATEXIT_IMPL=OFF \
+  -DLIBCXX_HAS_ATOMIC_LIB=OFF \
+  -DLIBUNWIND_USE_COMPILER_RT=ON -DLIBCXXABI_USE_COMPILER_RT=ON \
+  -DLIBCXX_USE_COMPILER_RT=ON -DLIBCXXABI_USE_LLVM_UNWINDER=ON \
+  -DLIBCXX_INCLUDE_BENCHMARKS=OFF
+
+ninja -C "$BUILD" unwind cxxabi cxx
+ninja -C "$BUILD" install-unwind install-cxxabi install-cxx
