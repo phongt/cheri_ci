@@ -6,7 +6,7 @@ on:
       - main
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   morello-purecap:
@@ -24,6 +24,12 @@ jobs:
           df -h /
       - name: Set toolchain folder
         run: echo "CHERI_ROOT=$HOME/cheri-root-ci" >> "$GITHUB_ENV"
+      - name: Set build version
+        run: |
+          VERSION="v${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}-g${GITHUB_SHA:0:7}-$(date -u +%Y%m%d)"
+          echo "BUILD_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=toolchain-${VERSION}" >> "$GITHUB_ENV"
+          echo "ASSET_NAME=cheri-morello-toolchain-${VERSION}.tar.gz" >> "$GITHUB_ENV"
       - name: System info
         run: |
           echo "=== CPU ==="
@@ -71,11 +77,18 @@ jobs:
             --source-root /cheri
       - name: Record versions
         run: |
-          for d in "$CHERI_ROOT"/*/; do
-            if [ -d "$d/.git" ]; then
-              echo "$(basename "$d") $(git -C "$d" rev-parse HEAD)"
-            fi
-          done > versions.txt
+          {
+            echo "# cheri-morello-toolchain ${BUILD_VERSION}"
+            echo "commit ${GITHUB_SHA}"
+            echo "date $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "cheribuild_ref ${CHERIBUILD_REF}"
+            echo ""
+            for d in "$CHERI_ROOT"/*/; do
+              if [ -d "$d/.git" ]; then
+                echo "$(basename "$d") $(git -C "$d" rev-parse HEAD)"
+              fi
+            done
+          } > versions.txt
       - name: Build cheri alliance qemu
         run: |
           ci/in-docker.sh ./cheribuild/cheribuild.py cheri-alliance-qemu -d -f --make-jobs 4 \
@@ -96,13 +109,30 @@ jobs:
           ci/in-docker.sh ccache -s || true
       - name: Package
         run: |
-          tar -C "$CHERI_ROOT/output" -czf cheri-morello-toolchain.tar.gz \
+          tar -C "$CHERI_ROOT/output" -czf "$ASSET_NAME" \
             morello-sdk cheri-alliance-sdk
+          sha256sum "$ASSET_NAME" > "${ASSET_NAME}.sha256"
+          sha256sum -c "${ASSET_NAME}.sha256"
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="CI build (compile and link checks only, not run on a CHERI system)."$'\n'"Verify with: sha256sum -c ${ASSET_NAME}.sha256"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$ASSET_NAME" "${ASSET_NAME}.sha256" versions.txt --clobber
+          else
+            gh release create "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "Morello toolchain ${BUILD_VERSION}" \
+              --notes "$NOTES" \
+              "$ASSET_NAME" "${ASSET_NAME}.sha256" versions.txt
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: cheri-morello-toolchain
+          name: cheri-morello-toolchain-${{ env.BUILD_VERSION }}
           path: |
-            cheri-morello-toolchain.tar.gz
+            ${{ env.ASSET_NAME }}
+            ${{ env.ASSET_NAME }}.sha256
             versions.txt
           retention-days: 14
           compression-level: 0
