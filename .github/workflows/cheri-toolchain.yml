@@ -19,6 +19,15 @@ jobs:
           df -h /
       - name: Set toolchain folder
         run: echo "CHERI_ROOT=$HOME/cheri-root-ci" >> "$GITHUB_ENV"
+      - name: System info
+        run: |
+          echo "=== CPU ==="
+          nproc
+          lscpu | grep -E '^Architecture|^CPU\(s\)|^Model name|^Thread\(s\) per core|^Core\(s\) per socket|^Socket\(s\)' || true
+          echo "=== Memory ==="
+          free -h || true
+          echo "=== Disk ==="
+          df -h / || true
       - uses: actions/checkout@v4
       - name: Fetch cheribuild
         run: |
