@@ -1,19 +1,41 @@
-# Defaults match ci/env.sh layout. CI overrides these via ci/smoke.sh (from env.sh).
-CHERI_ROOT             ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../cheri-root)
-SDK_BIN                ?= $(CHERI_ROOT)/output/morello-sdk/bin
-CHERI_ALLIANCE_SDK_BIN ?= $(CHERI_ROOT)/output/cheri-alliance-sdk/bin
-SYSROOT                ?= $(CHERI_ROOT)/output/cheri-alliance-sdk/linux/linux-morello-purecap
-TARGET                 := aarch64-linux-musl
+# Defaults match ci/env.sh layout (ABI=purecap). Pass ABI=aarch64 for non-purecap
+# normal AArch64 tests against linux-morello-aarch64 on the shared purecap kernel.
+ABI                     ?= purecap
+CHERI_ROOT              ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../cheri-root)
+SDK_BIN                 ?= $(CHERI_ROOT)/output/morello-sdk/bin
+CHERI_ALLIANCE_SDK_BIN  ?= $(CHERI_ROOT)/output/cheri-alliance-sdk/bin
+PURECAP_SYSROOT         := $(CHERI_ROOT)/output/cheri-alliance-sdk/linux/linux-morello-purecap
+AARCH64_SYSROOT         := $(CHERI_ROOT)/output/cheri-alliance-sdk/linux/linux-morello-aarch64
+AARCH64_RESOURCE_DIR    ?= $(CHERI_ROOT)/output/cheri-alliance-sdk/linux/aarch64-resource-dir
+TARGET                  := aarch64-linux-musl
 
-KERNEL      ?= $(SYSROOT)/boot/Image
-BASE_INITRD ?= $(SYSROOT)/boot/initramfs.cpio.gz
+ifeq ($(ABI),purecap)
+SYSROOT         ?= $(PURECAP_SYSROOT)
+ARCH_FLAGS      := -target $(TARGET) -mcpu=rainier -march=morello -mabi=purecap --sysroot=$(SYSROOT)
+KERNEL          ?= $(SYSROOT)/boot/Image
+BASE_INITRD     ?= $(SYSROOT)/boot/initramfs.cpio.gz
+BUILD_DIR       := build_tests
+EXPECTED_EFLAGS := 0x10000
+EXPECTED_INTERP := /lib/ld-musl-aarch64_purecap.so.1
+PASS_MARKER     := CHERI_SMOKE_PASS
+else ifeq ($(ABI),aarch64)
+SYSROOT         ?= $(AARCH64_SYSROOT)
+ARCH_FLAGS      := -target $(TARGET) -march=armv8-a --sysroot=$(SYSROOT) -resource-dir=$(AARCH64_RESOURCE_DIR)
+KERNEL          ?= $(PURECAP_SYSROOT)/boot/Image
+BASE_INITRD     ?= $(SYSROOT)/boot/initramfs.cpio.gz
+BUILD_DIR       := build_tests_aarch64
+EXPECTED_EFLAGS := 0x0
+EXPECTED_INTERP := /lib/ld-musl-aarch64.so.1
+PASS_MARKER     := AARCH64_SMOKE_PASS
+else
+$(error Unsupported ABI '$(ABI)' (expected purecap or aarch64))
+endif
+
 QEMU        ?= $(firstword $(wildcard $(CHERI_ALLIANCE_SDK_BIN)/qemu-system-morello $(SDK_BIN)/qemu-system-morello) $(shell command -v qemu-system-morello 2>/dev/null))
 
 CC          := $(SDK_BIN)/clang
 CXX         := $(SDK_BIN)/clang++
 READELF     := $(SDK_BIN)/llvm-readelf
-
-ARCH_FLAGS  := -target $(TARGET) -mcpu=rainier -march=morello -mabi=purecap --sysroot=$(SYSROOT)
 
 C_INC       := -nostdinc \
                -isystem $(SDK_BIN)/../lib/clang/17/include \
@@ -35,7 +57,6 @@ C_LIBS      := -lc -lclang_rt.builtins-aarch64
 CXX_LIBS    := -lc++ -lc++abi -lunwind $(C_LIBS)
 
 SRC_DIR     := $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
-BUILD_DIR   := build_tests
 OVERLAY_DIR := $(BUILD_DIR)/rootfs_overlay
 OVERLAY_CPI := $(BUILD_DIR)/overlay.cpio.gz
 TEST_INITRD := $(BUILD_DIR)/test-initramfs.cpio.gz
@@ -57,13 +78,24 @@ $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
 verify: all
-	@echo "=== Checking ELF Headers (expect AArch64 + purecap Flags: 0x10000) ==="
+	@echo "=== Checking ELF Headers ($(ABI), expect AArch64 Flags: $(EXPECTED_EFLAGS)) ==="
 	@$(READELF) -h $(TARGETS) | grep -E "File:|Machine:|Flags:"
-	@echo "=== Checking Dynamic Dependencies (expect only musl/purecap libs) ==="
+	@echo "=== Checking Dynamic Dependencies and Interpreter ==="
 	@$(READELF) -d $(TARGETS) | grep -E "File:|NEEDED" || true
+	@for bin in $(TARGETS); do \
+		flags=$$($(READELF) -h "$$bin" | awk '/Flags:/ {gsub(",", "", $$2); print $$2}'); \
+		if [ "$$flags" != "$(EXPECTED_EFLAGS)" ]; then \
+			echo "Error: $$bin ELF Flags $$flags != $(EXPECTED_EFLAGS)"; exit 1; \
+		fi; \
+		interp=$$($(READELF) -l "$$bin" | sed -n 's/.*interpreter: \(.*\)\]/\1/p'); \
+		if [ "$$interp" != "$(EXPECTED_INTERP)" ]; then \
+			echo "Error: $$bin interpreter $$interp != $(EXPECTED_INTERP)"; exit 1; \
+		fi; \
+	done
 
 rootfs: $(TEST_INITRD)
 
+ifeq ($(ABI),purecap)
 $(TEST_INITRD): $(TARGETS) $(BASE_INITRD) $(lastword $(MAKEFILE_LIST))
 	@rm -rf $(OVERLAY_DIR)
 	@mkdir -p $(OVERLAY_DIR)/usr/bin $(OVERLAY_DIR)/lib
@@ -71,6 +103,7 @@ $(TEST_INITRD): $(TARGETS) $(BASE_INITRD) $(lastword $(MAKEFILE_LIST))
 	cp $(BUILD_DIR)/smoke_c $(BUILD_DIR)/smoke_cxx $(OVERLAY_DIR)/usr/bin/
 	chmod +x $(OVERLAY_DIR)/usr/bin/smoke_c $(OVERLAY_DIR)/usr/bin/smoke_cxx
 	cp -a $(SYSROOT)/lib/ld-musl-*.so* $(OVERLAY_DIR)/lib/
+	cp -a $(SYSROOT)/lib/libc.so* $(OVERLAY_DIR)/lib/
 	cp -a $(SYSROOT)/usr/lib/libc.so* $(OVERLAY_DIR)/lib/ 2>/dev/null || true
 	cp -a $(SYSROOT)/usr/lib/libc++.so* $(OVERLAY_DIR)/lib/
 	cp -a $(SYSROOT)/usr/lib/libc++abi.so* $(OVERLAY_DIR)/lib/
@@ -105,7 +138,7 @@ $(TEST_INITRD): $(TARGETS) $(BASE_INITRD) $(lastword $(MAKEFILE_LIST))
 		'    printf "%s\n" "$$out"' \
 		'    bad=0' \
 		'    case "$$out" in' \
-		'        *"FAIL: write was not stopped"*) bad=1 ;;' \
+		'        *"FAIL"*) bad=1 ;;' \
 		'    esac' \
 		'    if [ "$$rc" -gt 128 ] && [ "$$bad" -eq 0 ]; then' \
 		'        echo "oob $$app: PASS (crashed, status $$rc)"' \
@@ -114,7 +147,23 @@ $(TEST_INITRD): $(TARGETS) $(BASE_INITRD) $(lastword $(MAKEFILE_LIST))
 		'    echo "oob $$app: FAIL (status $$rc, expected capability bounds fault)"' \
 		'    return 1' \
 		'}' \
-		'if /usr/bin/smoke_c && /usr/bin/smoke_cxx && check_oob /usr/bin/smoke_c && check_oob /usr/bin/smoke_cxx; then' \
+		'check_segv() {' \
+		'    app="$$1"' \
+		'    out=$$("$$app" segv 2>&1)' \
+		'    rc=$$?' \
+		'    printf "%s\n" "$$out"' \
+		'    case "$$out" in' \
+		'        *"SIGSEGV si_code="*) ;;' \
+		'        *) echo "segv $$app: FAIL (missing SIGSEGV handler output)"; return 1 ;;' \
+		'    esac' \
+		'    if [ "$$rc" -eq 139 ]; then' \
+		'        echo "segv $$app: PASS (status $$rc)"' \
+		'        return 0' \
+		'    fi' \
+		'    echo "segv $$app: FAIL (status $$rc, expected 139)"' \
+		'    return 1' \
+		'}' \
+		'if /usr/bin/smoke_c && /usr/bin/smoke_cxx && check_oob /usr/bin/smoke_c && check_oob /usr/bin/smoke_cxx && check_segv /usr/bin/smoke_c && check_segv /usr/bin/smoke_cxx; then' \
 		'    echo "CHERI_SMOKE_PASS"' \
 		'else' \
 		'    echo "CHERI_SMOKE_FAIL"' \
@@ -124,12 +173,94 @@ $(TEST_INITRD): $(TARGETS) $(BASE_INITRD) $(lastword $(MAKEFILE_LIST))
 	(cd $(OVERLAY_DIR) && find . -print0 | cpio --null -o --format=newc --owner=0:0 | gzip -9 > $(abspath $(OVERLAY_CPI)))
 	cat $(BASE_INITRD) $(OVERLAY_CPI) > $@
 
+else
+
+$(TEST_INITRD): $(TARGETS) $(BASE_INITRD) $(lastword $(MAKEFILE_LIST))
+	@rm -rf $(OVERLAY_DIR)
+	@mkdir -p $(OVERLAY_DIR)/usr/bin $(OVERLAY_DIR)/lib
+	cp $(BUILD_DIR)/smoke_c $(BUILD_DIR)/smoke_cxx $(OVERLAY_DIR)/usr/bin/
+	chmod +x $(OVERLAY_DIR)/usr/bin/smoke_c $(OVERLAY_DIR)/usr/bin/smoke_cxx
+	cp -a $(SYSROOT)/lib/ld-musl-*.so* $(OVERLAY_DIR)/lib/
+	cp -a $(SYSROOT)/lib/libc.so* $(OVERLAY_DIR)/lib/
+	cp -a $(SYSROOT)/usr/lib/libc.so* $(OVERLAY_DIR)/lib/ 2>/dev/null || true
+	cp -a $(SYSROOT)/usr/lib/libc++.so* $(OVERLAY_DIR)/lib/
+	cp -a $(SYSROOT)/usr/lib/libc++abi.so* $(OVERLAY_DIR)/lib/
+	cp -a $(SYSROOT)/usr/lib/libunwind.so* $(OVERLAY_DIR)/lib/
+	@printf '%s\n' \
+		'#!/bin/sh' \
+		'set -x' \
+		'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' \
+		'export PATH' \
+		'mount -t devtmpfs none /dev' \
+		'mkdir -p /proc /dev/pts /dev/mqueue /dev/shm /sys /sys/fs/cgroup /etc /tmp' \
+		'ln -sf /proc/mounts /etc/mtab' \
+		'mount -t proc none /proc' \
+		'mount -t devpts none /dev/pts' \
+		'mount -t mqueue none /dev/mqueue' \
+		'mount -t tmpfs none /dev/shm' \
+		'mount -t sysfs none /sys' \
+		'mount -t tmpfs none /tmp' \
+		'mknod -m 600 /dev/console c 5 1 2>/dev/null || true' \
+		'mknod -m 666 /dev/null c 1 3 2>/dev/null || true' \
+		'mknod -m 666 /dev/zero c 1 5 2>/dev/null || true' \
+		'mknod -m 666 /dev/random c 1 8 2>/dev/null || true' \
+		'mknod -m 666 /dev/urandom c 1 9 2>/dev/null || true' \
+		'if [ -c /dev/console ]; then' \
+		'    exec </dev/console >/dev/console 2>&1' \
+		'fi' \
+		'echo "=== Running Non-purecap AArch64 Smoke Tests ==="' \
+		'check_oob() {' \
+		'    app="$$1"' \
+		'    out=$$("$$app" oob 2>&1)' \
+		'    rc=$$?' \
+		'    printf "%s\n" "$$out"' \
+		'    good=0' \
+		'    case "$$out" in' \
+		'        *"EXPECTED: OOB write not trapped"*) good=1 ;;' \
+		'    esac' \
+		'    case "$$out" in' \
+		'        *"FAIL"*) good=0 ;;' \
+		'    esac' \
+		'    if [ "$$rc" -eq 0 ] && [ "$$good" -eq 1 ]; then' \
+		'        echo "oob $$app: PASS (not trapped as expected on non-purecap, status $$rc)"' \
+		'        return 0' \
+		'    fi' \
+		'    echo "oob $$app: FAIL (status $$rc, expected untrapped OOB write on non-purecap)"' \
+		'    return 1' \
+		'}' \
+		'check_segv() {' \
+		'    app="$$1"' \
+		'    out=$$("$$app" segv 2>&1)' \
+		'    rc=$$?' \
+		'    printf "%s\n" "$$out"' \
+		'    case "$$out" in' \
+		'        *"SIGSEGV si_code="*) ;;' \
+		'        *) echo "segv $$app: FAIL (missing SIGSEGV handler output)"; return 1 ;;' \
+		'    esac' \
+		'    if [ "$$rc" -eq 139 ]; then' \
+		'        echo "segv $$app: PASS (status $$rc)"' \
+		'        return 0' \
+		'    fi' \
+		'    echo "segv $$app: FAIL (status $$rc, expected 139)"' \
+		'    return 1' \
+		'}' \
+		'if /usr/bin/smoke_c && /usr/bin/smoke_cxx && check_oob /usr/bin/smoke_c && check_oob /usr/bin/smoke_cxx && check_segv /usr/bin/smoke_c && check_segv /usr/bin/smoke_cxx; then' \
+		'    echo "AARCH64_SMOKE_PASS"' \
+		'else' \
+		'    echo "AARCH64_SMOKE_FAIL"' \
+		'fi' \
+		'poweroff -f' > $(OVERLAY_DIR)/init
+	chmod +x $(OVERLAY_DIR)/init
+	(cd $(OVERLAY_DIR) && find . -print0 | cpio --null -o --format=newc --owner=0:0 | gzip -9 > $(abspath $(OVERLAY_CPI)))
+	cat $(BASE_INITRD) $(OVERLAY_CPI) > $@
+endif
+
 test: rootfs
 	@if [ -z "$(QEMU)" ]; then \
 		echo "Error: qemu-system-morello not found. Run with: make -f $(lastword $(MAKEFILE_LIST)) test QEMU=/path/to/qemu-system-morello"; \
 		exit 1; \
 	fi
-	@echo "=== Booting Morello Linux under $(QEMU) ==="
+	@echo "=== Booting Morello Linux under $(QEMU) (ABI=$(ABI)) ==="
 	$(QEMU) \
 		-machine virt,gic-version=3 \
 		-cpu morello \
@@ -138,8 +269,8 @@ test: rootfs
 		-kernel $(KERNEL) \
 		-initrd $(TEST_INITRD) \
 		-append "console=ttyAMA0 rdinit=/init hash_pointers=always" | tee $(QEMU_LOG)
-	@grep -q "CHERI_SMOKE_PASS" $(QEMU_LOG)
-	@echo "=== All CHERI purecap smoke tests passed ==="
+	@grep -q "$(PASS_MARKER)" $(QEMU_LOG)
+	@echo "=== All $(ABI) smoke tests passed ==="
 
 clean:
 	rm -rf $(BUILD_DIR)
