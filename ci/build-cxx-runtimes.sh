@@ -8,11 +8,15 @@ BUILD="$CHERI_ROOT/build/cxx-runtimes-morello-purecap"
 mkdir -p "$CHERI_ROOT/output/morello-sdk/lib/clang/17/lib"
 ln -sfn "$SYSROOT/lib/linux" "$CHERI_ROOT/output/morello-sdk/lib/clang/17/lib/linux"
 
-rm -rf "$BUILD"
+CCACHE_ARGS=()
+if command -v ccache >/dev/null 2>&1; then
+  CCACHE_ARGS=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+fi
 
 LINKER_FLAGS="-fuse-ld=lld -L$SYSROOT/lib -L$SYSROOT/usr/lib"
 
 cmake -G Ninja -S "$SRC" -B "$BUILD" \
+  "${CCACHE_ARGS[@]}" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
   -DCMAKE_SYSROOT="$SYSROOT" -DCMAKE_INSTALL_PREFIX="$SYSROOT/usr" \

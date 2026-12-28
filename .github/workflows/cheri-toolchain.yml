@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 360
     env:
       CHERIBUILD_REF: c7cc57c3c40259d491c8682cc4f332762dcce164
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 4G
     steps:
       - name: Free disk space
         run: |
@@ -32,6 +34,14 @@ jobs:
           echo "=== Disk ==="
           df -h / || true
       - uses: actions/checkout@v4
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/*', '.github/workflows/cheri-toolchain.yml') }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-
+            ccache-${{ runner.os }}-
       - name: Fetch cheribuild
         run: |
           rm -rf cheribuild
@@ -42,18 +52,14 @@ jobs:
           docker build --pull -t cheri-build ci/
           docker system df
           df -h /
-      - name: Clean toolchain folder
-        run: |
-          rm -rf "$CHERI_ROOT"
-          mkdir -p "$CHERI_ROOT"
+      - name: Prepare toolchain folder
+        run: mkdir -p "$CHERI_ROOT"
       - name: Build LLVM, musl and compiler-rt (C)
         run: |
           ci/in-docker.sh ./cheribuild/cheribuild.py muslc-linux-morello-purecap -d -f --make-jobs 4 \
             --morello-llvm-native/build-minimal-toolchain \
+            --morello-llvm-native/use-ccache \
             --source-root /cheri
-      - name: Remove build objects (LLVM and musl)
-        run: |
-          rm -rf "$CHERI_ROOT/build"
           df -h /
       - name: Build libunwind, libc++abi, libc++ (C++)
         run: ci/in-docker.sh ci/build-cxx-runtimes.sh
@@ -61,11 +67,8 @@ jobs:
         run: |
           ci/in-docker.sh ./cheribuild/cheribuild.py busybox-linux-morello-purecap -f --make-jobs 4 \
             --morello-llvm-native/build-minimal-toolchain \
+            --morello-llvm-native/use-ccache \
             --source-root /cheri
-      - name: Remove build objects (C++ and BusyBox)
-        run: |
-          rm -rf "$CHERI_ROOT/build"
-          df -h /
       - name: Record versions
         run: |
           for d in "$CHERI_ROOT"/*/; do
@@ -73,20 +76,12 @@ jobs:
               echo "$(basename "$d") $(git -C "$d" rev-parse HEAD)"
             fi
           done > versions.txt
-      - name: Remove sources no longer needed
-        run: |
-          rm -rf "$CHERI_ROOT/linux-kernel" "$CHERI_ROOT/morello-llvm-project"
-          df -h /
       - name: Build cheri alliance qemu
         run: |
           ci/in-docker.sh ./cheribuild/cheribuild.py cheri-alliance-qemu -d -f --make-jobs 4 \
             --cheri-alliance-qemu/targets=morello-softmmu \
             --cheri-alliance-qemu/no-use-lto \
             --source-root /cheri
-      - name: Remove build objects (QEMU)
-        run: |
-          rm -rf "$CHERI_ROOT/build"
-          df -h /
       - name: Add QEMU version
         run: |
           echo "cheri-alliance-qemu $(git -C "$CHERI_ROOT/cheri-alliance-qemu" rev-parse HEAD)" >> versions.txt
@@ -97,6 +92,8 @@ jobs:
         run: |
           df -h /
           du -sh "$CHERI_ROOT"/* || true
+          du -sh "$CCACHE_DIR" || true
+          ci/in-docker.sh ccache -s || true
       - name: Package
         run: |
           tar -C "$CHERI_ROOT/output" -czf cheri-morello-toolchain.tar.gz \
