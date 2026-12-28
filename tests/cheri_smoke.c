@@ -1,5 +1,7 @@
 /* C smoke test for minimal CHERI Linux: threads, atomics, shared memory, bounds. */
+#define _GNU_SOURCE
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,6 +9,22 @@
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+static void on_segv(int sig, siginfo_t *si, void *ctx) {
+    (void)ctx;
+    char msg[64];
+    int n = snprintf(msg, sizeof msg, "SIGSEGV si_code=%d\n", si->si_code);
+    if (n > 0) (void)write(2, msg, (size_t)n);
+    _exit(128 + sig);
+}
+
+/* call at the start of main() */
+static void install_handler(void) {
+    struct sigaction sa = {0};
+    sa.sa_sigaction = on_segv;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &sa, NULL);
+}
 
 static atomic_int counter;
 static int failures;
@@ -45,6 +63,7 @@ static int test_shared_memory(void) {
 }
 
 int main(int argc, char **argv) {
+    install_handler();
     if (argc > 1 && strcmp(argv[1], "oob") == 0) {
         volatile size_t i = 64;
         volatile char *buf = malloc(64);

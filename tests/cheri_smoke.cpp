@@ -1,5 +1,6 @@
 // Smoke test: threads, exceptions, atomics, POSIX shared memory, bounds check.
 #include <atomic>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -7,9 +8,25 @@
 #include <stdexcept>
 #include <thread>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+static void on_segv(int sig, siginfo_t *si, void *) {
+  char msg[64];
+  int n = std::snprintf(msg, sizeof msg, "SIGSEGV si_code=%d\n", si->si_code);
+  if (n > 0) (void)write(2, msg, static_cast<size_t>(n));
+  _exit(128 + sig);
+}
+
+/* call at the start of main() */
+static void install_handler() {
+  struct sigaction sa = {};
+  sa.sa_sigaction = on_segv;
+  sa.sa_flags = SA_SIGINFO;
+  sigaction(SIGSEGV, &sa, nullptr);
+}
 
 static int failures = 0;
 static void check(const char *name, bool ok) {
@@ -68,6 +85,7 @@ static int overrun() {
 }
 
 int main(int argc, char **argv) {
+  install_handler();
   if (argc > 1 && std::strcmp(argv[1], "oob") == 0) return overrun();
 #ifdef __CHERI_PURE_CAPABILITY__
   check("purecap", sizeof(void *) == 16);
