@@ -98,7 +98,23 @@ $(TEST_INITRD): $(TARGETS) $(BASE_INITRD) $(lastword $(MAKEFILE_LIST))
 		'    exec </dev/console >/dev/console 2>&1' \
 		'fi' \
 		'echo "=== Running CHERI Purecap Smoke Tests ==="' \
-		'if /usr/bin/smoke_c && /usr/bin/smoke_cxx; then' \
+		'check_oob() {' \
+		'    app="$$1"' \
+		'    out=$$("$$app" oob 2>&1)' \
+		'    rc=$$?' \
+		'    printf "%s\n" "$$out"' \
+		'    bad=0' \
+		'    case "$$out" in' \
+		'        *"FAIL: write was not stopped"*) bad=1 ;;' \
+		'    esac' \
+		'    if [ "$$rc" -gt 128 ] && [ "$$bad" -eq 0 ]; then' \
+		'        echo "oob $$app: PASS (crashed, status $$rc)"' \
+		'        return 0' \
+		'    fi' \
+		'    echo "oob $$app: FAIL (status $$rc, expected capability bounds fault)"' \
+		'    return 1' \
+		'}' \
+		'if /usr/bin/smoke_c && /usr/bin/smoke_cxx && check_oob /usr/bin/smoke_c && check_oob /usr/bin/smoke_cxx; then' \
 		'    echo "CHERI_SMOKE_PASS"' \
 		'else' \
 		'    echo "CHERI_SMOKE_FAIL"' \
