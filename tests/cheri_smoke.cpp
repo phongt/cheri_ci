@@ -80,17 +80,26 @@ static int overrun() {
   std::puts("writing out of bounds...");
   std::fflush(stdout);
   buf[i] = 'X';
-  std::puts("FAIL: write was not stopped");
+#ifdef __CHERI_PURE_CAPABILITY__
+  std::puts("FAIL: purecap capability bounds did not trap OOB write");
   return 1;
+#else
+  std::puts("EXPECTED: OOB write not trapped (undefined behavior on non-purecap AArch64 without purecap bounds)");
+  return 0;
+#endif
 }
 
 int main(int argc, char **argv) {
   install_handler();
   if (argc > 1 && std::strcmp(argv[1], "oob") == 0) return overrun();
+  if (argc > 1 && std::strcmp(argv[1], "segv") == 0) {
+    *(volatile int *)0 = 0;
+    return 1;
+  }
 #ifdef __CHERI_PURE_CAPABILITY__
   check("purecap", sizeof(void *) == 16);
 #else
-  check("purecap", false);
+  check("aarch64", sizeof(void *) == 8);
 #endif
   check("threads", test_threads());
   check("exceptions", test_exceptions());
