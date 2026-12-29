@@ -246,11 +246,48 @@ jobs:
           tar -C "$CHERI_ROOT/output" -czf "$ASSET_NAME" morello-sdk cheri-alliance-sdk
           sha256sum "$ASSET_NAME" > "${ASSET_NAME}.sha256"
           sha256sum -c "${ASSET_NAME}.sha256"
+      - name: Verify packaged tarball (clean-room extract and QEMU boot)
+        run: |
+          REL_ROOT="$(mktemp -d /tmp/cheri-rel-verify.XXXXXX)"
+          trap 'rm -rf "$REL_ROOT"' EXIT
+          mkdir -p "$REL_ROOT/output"
+          sha256sum -c "${ASSET_NAME}.sha256"
+          tar -C "$REL_ROOT/output" -xzf "$ASSET_NAME"
+          ls "$REL_ROOT/output" "$REL_ROOT/output/cheri-alliance-sdk"
+          CHERI_ROOT="$REL_ROOT" ci/in-docker.sh make -f tests/Makefile \
+            BUILD_DIR=build_verify_purecap CHERI_ROOT=/cheri \
+            clean all verify test
       - name: Publish release asset
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="Purecap Morello toolchain (compiled and QEMU smoke-tested on shared purecap kernel)."$'\n'"Verify with: sha256sum -c ${ASSET_NAME}.sha256"
+          NOTES=$(cat <<'EOF'
+          Purecap Morello toolchain (musl + libc++) built with Morello LLVM 17. QEMU smoke-tested on the shared Morello purecap kernel, and this exact tarball was re-verified from a clean-room extraction before publishing.
+
+          ### Verify checksum
+          ```sh
+          sha256sum -c __ASSET__.sha256
+          ```
+
+          ### Extract
+          Archive paths are relative to `output/` (`morello-sdk/...` and `cheri-alliance-sdk/...`):
+          ```sh
+          mkdir -p cheri-root/output
+          tar -C cheri-root/output -xzf __ASSET__
+          ```
+
+          ### Run smoke tests in QEMU
+          Host prerequisites: `make`, `cpio`, `gzip`, `timeout`, and QEMU shared libraries (`libpixman-1`, `libpng16`, `libglib-2.0`, `libzstd`, `libnettle`, `libgmp`, `libhogweed`, `libbz2`), or run inside the `cheri-build` container built from `ci/Dockerfile`:
+          ```sh
+          make -f tests/Makefile CHERI_ROOT="$PWD/cheri-root" clean all verify test
+          ```
+          Expected: `CHERI_SMOKE_PASS` (`oob` traps on capability bounds; `segv` prints `SIGSEGV si_code=` and exits 139).
+
+          Exact source revisions are recorded in the attached `versions.txt`.
+          EOF
+          )
+          NOTES="${NOTES//__ASSET__/$ASSET_NAME}"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$ASSET_NAME" "${ASSET_NAME}.sha256" versions.txt --clobber
           else
@@ -269,6 +306,19 @@ jobs:
             versions.txt
           retention-days: 14
           compression-level: 0
+      - name: Prune old prereleases (keep newest 5 for purecap)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JQ_FILTER: '[.[] | select(.isPrerelease and (.tagName | startswith("toolchain-")) and ((.tagName | startswith("toolchain-nonpurecap-")) | not))] | sort_by(.createdAt) | reverse | .[5:][] | .tagName'
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+            --json tagName,isPrerelease,createdAt --jq "$JQ_FILTER" | \
+            while IFS= read -r tag; do
+              [ -n "$tag" ] || continue
+              echo "Deleting old purecap prerelease: $tag"
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            done
 
   nonpurecap:
     needs: base
@@ -363,11 +413,48 @@ jobs:
             cheri-alliance-sdk/linux/linux-morello-purecap/boot/Image
           sha256sum "$ASSET_NAME" > "${ASSET_NAME}.sha256"
           sha256sum -c "${ASSET_NAME}.sha256"
+      - name: Verify packaged tarball (clean-room extract and QEMU boot)
+        run: |
+          REL_ROOT="$(mktemp -d /tmp/cheri-rel-verify.XXXXXX)"
+          trap 'rm -rf "$REL_ROOT"' EXIT
+          mkdir -p "$REL_ROOT/output"
+          sha256sum -c "${ASSET_NAME}.sha256"
+          tar -C "$REL_ROOT/output" -xzf "$ASSET_NAME"
+          ls "$REL_ROOT/output" "$REL_ROOT/output/cheri-alliance-sdk"
+          CHERI_ROOT="$REL_ROOT" ci/in-docker.sh make -f tests/Makefile \
+            ABI=aarch64 BUILD_DIR=build_verify_aarch64 CHERI_ROOT=/cheri \
+            clean all verify test
       - name: Publish release asset
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="Non-purecap (normal AArch64) sysroot/rootfs built with the same morello-sdk LLVM 17 and QEMU smoke-tested on the shared purecap Morello kernel (CONFIG_COMPAT64=y). Includes morello-sdk, qemu-system-morello, the purecap boot Image and aarch64-resource-dir so it can be boot-tested standalone. Extract into \$CHERI_ROOT/output and run: make -f tests/Makefile ABI=aarch64 test"$'\n'"Verify with: sha256sum -c ${ASSET_NAME}.sha256"
+          NOTES=$(cat <<'EOF'
+          Non-purecap (normal AArch64) sysroot/rootfs built with the same Morello LLVM 17 and QEMU smoke-tested on the shared purecap Morello kernel (`CONFIG_COMPAT64=y`). Includes `morello-sdk`, `qemu-system-morello`, `share/qemu`, the purecap `boot/Image`, and `aarch64-resource-dir`, and this exact tarball was re-verified from a clean-room extraction before publishing.
+
+          ### Verify checksum
+          ```sh
+          sha256sum -c __ASSET__.sha256
+          ```
+
+          ### Extract
+          Archive paths are relative to `output/`:
+          ```sh
+          mkdir -p cheri-root/output
+          tar -C cheri-root/output -xzf __ASSET__
+          ```
+
+          ### Run smoke tests in QEMU
+          Host prerequisites: `make`, `cpio`, `gzip`, `timeout`, and QEMU shared libraries (`libpixman-1`, `libpng16`, `libglib-2.0`, `libzstd`, `libnettle`, `libgmp`, `libhogweed`, `libbz2`), or run inside the `cheri-build` container built from `ci/Dockerfile`:
+          ```sh
+          make -f tests/Makefile ABI=aarch64 CHERI_ROOT="$PWD/cheri-root" clean all verify test
+          ```
+          Expected: `AARCH64_SMOKE_PASS` (`oob` is intentionally not trapped without purecap bounds; `segv` prints `SIGSEGV si_code=` and exits 139).
+
+          Exact source revisions are recorded in the attached `versions.txt`.
+          EOF
+          )
+          NOTES="${NOTES//__ASSET__/$ASSET_NAME}"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$ASSET_NAME" "${ASSET_NAME}.sha256" versions.txt --clobber
           else
@@ -386,3 +473,16 @@ jobs:
             versions.txt
           retention-days: 14
           compression-level: 0
+      - name: Prune old prereleases (keep newest 5 for nonpurecap)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JQ_FILTER: '[.[] | select(.isPrerelease and (.tagName | startswith("toolchain-nonpurecap-")))] | sort_by(.createdAt) | reverse | .[5:][] | .tagName'
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+            --json tagName,isPrerelease,createdAt --jq "$JQ_FILTER" | \
+            while IFS= read -r tag; do
+              [ -n "$tag" ] || continue
+              echo "Deleting old nonpurecap prerelease: $tag"
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            done
