@@ -282,7 +282,9 @@ jobs:
         run: |
           tar -C "$CHERI_ROOT/output" -czf "$ASSET_NAME" \
             morello-sdk \
+            cheri-alliance-sdk/bin/qemu-system-morello \
             cheri-alliance-sdk/linux/linux-morello-aarch64 \
+            cheri-alliance-sdk/linux/aarch64-resource-dir \
             cheri-alliance-sdk/linux/linux-morello-purecap/boot/Image
           sha256sum "$ASSET_NAME" > "${ASSET_NAME}.sha256"
           sha256sum -c "${ASSET_NAME}.sha256"
@@ -290,7 +292,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="Non-purecap (normal AArch64) sysroot/rootfs built with the same morello-sdk LLVM 17 and QEMU smoke-tested on the shared purecap Morello kernel (CONFIG_COMPAT64=y)."$'\n'"Verify with: sha256sum -c ${ASSET_NAME}.sha256"
+          NOTES="Non-purecap (normal AArch64) sysroot/rootfs built with the same morello-sdk LLVM 17 and QEMU smoke-tested on the shared purecap Morello kernel (CONFIG_COMPAT64=y). Includes morello-sdk, qemu-system-morello, the purecap boot Image and aarch64-resource-dir so it can be boot-tested standalone. Extract into \$CHERI_ROOT/output and run: make -f tests/Makefile ABI=aarch64 test"$'\n'"Verify with: sha256sum -c ${ASSET_NAME}.sha256"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$ASSET_NAME" "${ASSET_NAME}.sha256" versions.txt --clobber
           else

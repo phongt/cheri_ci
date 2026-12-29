@@ -12,12 +12,16 @@ CXX_ARCH_FLAGS="${CXX_ARCH_FLAGS:-$ARCH_FLAGS}"
 # resource-dir so the shared morello-sdk symlink stays on purecap.
 if [ -n "${CXX_RESOURCE_DIR:-}" ]; then
   mkdir -p "$CXX_RESOURCE_DIR/lib"
-  ln -sfn "$("$SDK/clang" -print-resource-dir)/include" "$CXX_RESOURCE_DIR/include"
-  ln -sfn "$CXX_SYSROOT/lib/linux" "$CXX_RESOURCE_DIR/lib/linux"
+  RES_INC="$("$SDK/clang" -print-resource-dir)/include"
+  # Relative symlinks stay valid both under $CHERI_ROOT/output in CI and in the
+  # extracted release tarball (where morello-sdk and cheri-alliance-sdk are siblings).
+  ln -sfn "$(realpath -m --relative-to="$CXX_RESOURCE_DIR" "$RES_INC")" "$CXX_RESOURCE_DIR/include"
+  ln -sfn "$(realpath -m --relative-to="$CXX_RESOURCE_DIR/lib" "$CXX_SYSROOT/lib/linux")" "$CXX_RESOURCE_DIR/lib/linux"
   CXX_ARCH_FLAGS="$CXX_ARCH_FLAGS -resource-dir=$CXX_RESOURCE_DIR"
 else
-  mkdir -p "$CHERI_ROOT/output/morello-sdk/lib/clang/17/lib"
-  ln -sfn "$CXX_SYSROOT/lib/linux" "$CHERI_ROOT/output/morello-sdk/lib/clang/17/lib/linux"
+  PURECAP_CRT_DIR="$CHERI_ROOT/output/morello-sdk/lib/clang/17/lib"
+  mkdir -p "$PURECAP_CRT_DIR"
+  ln -sfn "$(realpath -m --relative-to="$PURECAP_CRT_DIR" "$CXX_SYSROOT/lib/linux")" "$PURECAP_CRT_DIR/linux"
 fi
 
 CCACHE_ARGS=()

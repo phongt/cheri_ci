@@ -56,10 +56,11 @@ else
     ARCH=arm64 headers_install INSTALL_HDR_PATH="$SYSROOT/usr"
 fi
 
-# Dedicated compiler resource dir for non-purecap builtins.
+# Dedicated compiler resource dir for non-purecap builtins (relative symlinks so
+# the directory stays valid inside the release tarball too).
 RES_INC="$("$SDK/clang" -print-resource-dir)/include"
-ln -sfn "$RES_INC" "$RESOURCE_DIR/include"
-ln -sfn "$SYSROOT/lib/linux" "$RESOURCE_DIR/lib/linux"
+ln -sfn "$(realpath -m --relative-to="$RESOURCE_DIR" "$RES_INC")" "$RESOURCE_DIR/include"
+ln -sfn "$(realpath -m --relative-to="$RESOURCE_DIR/lib" "$SYSROOT/lib/linux")" "$RESOURCE_DIR/lib/linux"
 
 # 1. Non-purecap musl (configure WITHOUT --enable-morello).
 COMMON_FLAGS="--target=$TARGET -B$SDK $ARCH_FLAGS -I$RES_INC -Wno-error=unused-command-line-argument --sysroot=$SYSROOT"
