@@ -1,0 +1,64 @@
+direction: down
+
+title: Morello CHERI ABI setup (purecap and non-purecap AArch64) {
+  near: top-center
+  shape: text
+  style.font-size: 28
+  style.bold: true
+}
+
+shared: "Shared (same inputs)" {
+  style.fill: "#f6f8fa"
+  style.stroke: "#57606a"
+
+  clang: "morello-sdk/bin/clang (LLVM 17)\nmorello-sdk/bin/clang++\nSame compiler for both ABIs\n(no cheri-alliance-llvm)"
+  tests: "Same smoke-test sources\ntests/cheri_smoke.c / .cpp\n(SIGSEGV handler + ABI-specific checks)"
+  kernel: "Purecap Morello Linux kernel\ncheri-alliance-sdk/linux/linux-morello-purecap/boot/Image\nCONFIG_COMPAT64=y"
+}
+
+purecap: "Purecap track" {
+  style.fill: "#eef8f0"
+  style.stroke: "#2da44e"
+
+  flags: "Build flags\n-target aarch64-linux-musl\n-mcpu=rainier -march=morello -mabi=purecap"
+  sysroot: "Sysroot (separate)\noutput/cheri-alliance-sdk/linux/linux-morello-purecap/\nmusl (ENABLE_MORELLO) + compiler-rt builtins\nlibc++ / libc++abi / libunwind"
+  rootfs: "Rootfs/initramfs (separate)\npurecap busybox base + purecap test overlay\nPT_INTERP: /lib/ld-musl-aarch64_purecap.so.1"
+  elf: "ELF\nAArch64 Morello purecap\nFlags: 0x10000, sizeof(void*)==16"
+  smoke: "QEMU smoke (shared kernel)\noob: trapped by capability bounds (SIGSEGV)\nsegv: SIGSEGV si_code=... exit 139\n=> CHERI_SMOKE_PASS"
+  release: "Release asset\ntoolchain-<ver>\ncheri-morello-toolchain-<ver>.tar.gz"
+
+  flags -> sysroot -> rootfs
+  rootfs -> elf -> smoke -> release
+}
+
+aarch64: "Non-purecap AArch64 track" {
+  style.fill: "#fff8e8"
+  style.stroke: "#bf8700"
+
+  flags: "Build flags\n-target aarch64-linux-musl\n-march=armv8-a"
+  sysroot: "Sysroot (separate)\noutput/cheri-alliance-sdk/linux/linux-morello-aarch64/\nmusl (NO --enable-morello) + compiler-rt builtins\nlibc++ / libc++abi / libunwind (private resource-dir)"
+  rootfs: "Rootfs/initramfs (separate)\nnon-purecap busybox base + AArch64 test overlay\nPT_INTERP: /lib/ld-musl-aarch64.so.1"
+  elf: "ELF\nAArch64 (normal)\nFlags: 0x0, sizeof(void*)==8"
+  smoke: "QEMU smoke on shared purecap kernel (COMPAT64)\noob: not trapped (EXPECTED, undefined behavior without purecap bounds)\nsegv: SIGSEGV si_code=... exit 139\n=> AARCH64_SMOKE_PASS"
+  release: "Release asset\ntoolchain-nonpurecap-<ver>\ncheri-morello-nonpurecap-toolchain-<ver>.tar.gz"
+
+  flags -> sysroot -> rootfs
+  rootfs -> elf -> smoke -> release
+}
+
+shared.clang -> purecap.flags: compile
+shared.clang -> aarch64.flags: compile
+shared.tests -> purecap.flags: same source
+shared.tests -> aarch64.flags: same source
+shared.kernel -> purecap.smoke: boot
+shared.kernel -> aarch64.smoke: boot
+
+note: |md
+  - Hybrid (AAPCS + `__capability`) dropped as too complicated.
+  - Two separate sysroots and two separate rootfs images; releases are separate.
+  - Workflow: `cheri-dual-abi.yml` builds LLVM/kernel/QEMU once, then purecap and non-purecap userland + smoke run in parallel.
+| {
+  near: bottom-center
+  style.fill: "#f6f8fa"
+  style.stroke: "#57606a"
+}

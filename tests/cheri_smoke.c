@@ -71,13 +71,22 @@ int main(int argc, char **argv) {
         puts("writing out of bounds...");
         fflush(stdout);
         buf[i] = 'X';
-        puts("FAIL: write was not stopped");
+#ifdef __CHERI_PURE_CAPABILITY__
+        puts("FAIL: purecap capability bounds did not trap OOB write");
+        return 1;
+#else
+        puts("EXPECTED: OOB write not trapped (undefined behavior on non-purecap AArch64 without purecap bounds)");
+        return 0;
+#endif
+    }
+    if (argc > 1 && strcmp(argv[1], "segv") == 0) {
+        *(volatile int *)0 = 0;
         return 1;
     }
 #ifdef __CHERI_PURE_CAPABILITY__
     check("purecap", sizeof(void *) == 16);
 #else
-    check("purecap", 0);
+    check("aarch64", sizeof(void *) == 8);
 #endif
     check("threads", test_threads());
     check("shared_mem", test_shared_memory());

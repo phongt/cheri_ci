@@ -1,3 +1,4 @@
 build_tests/
+build_tests_aarch64/
 cheri-root/
 cheribuild/
