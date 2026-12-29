@@ -1,0 +1,84 @@
+@startuml
+title Morello CHERI ABI setup use cases (purecap and non-purecap AArch64)
+
+skinparam componentStyle rectangle
+skinparam wrapWidth 220
+skinparam maxMessageSize 220
+
+actor "Developer / CI" as dev
+
+package "Common toolchain (same compiler + same kernel)" {
+  component "morello-sdk/bin/clang (LLVM 17)\nmorello-sdk/bin/clang++" as clang
+  component "Purecap Morello Linux kernel\nboot/Image (CONFIG_COMPAT64=y)" as kernel
+  note right of clang
+    Same compiler executables target both ABIs.
+    No separate cheri-alliance-llvm build.
+  end note
+}
+
+package "ABI-specific sysroots and rootfs images (separate)" {
+  component "Purecap sysroot + base rootfs\nlinux-morello-purecap/\n  musl (ENABLE_MORELLO)\n  compiler-rt builtins (purecap resource-dir)\n  libc++ / libc++abi / libunwind\n  busybox initramfs\nPT_INTERP: ld-musl-aarch64_purecap.so.1" as pure_sys
+  component "Non-purecap AArch64 sysroot + base rootfs\nlinux-morello-aarch64/\n  musl (NO --enable-morello)\n  compiler-rt builtins (private resource-dir)\n  libc++ / libc++abi / libunwind\n  busybox initramfs\nPT_INTERP: ld-musl-aarch64.so.1" as a64_sys
+}
+
+package "Build and smoke-test use cases (same source)" {
+  usecase "Build purecap smoke apps\n-mcpu=rainier -march=morello -mabi=purecap\ntests/cheri_smoke.c/.cpp" as UC_pure_build
+  usecase "Build non-purecap AArch64 smoke apps\n-march=armv8-a\nsame tests/cheri_smoke.c/.cpp" as UC_a64_build
+  usecase "Purecap QEMU smoke\nCHERI_SMOKE_PASS" as UC_pure_run
+  usecase "Non-purecap AArch64 QEMU smoke\nAARCH64_SMOKE_PASS" as UC_a64_run
+}
+
+package "Built artifacts / releases" {
+  artifact "purecap ELF\nAArch64 Morello purecap\nFlags: 0x10000\nsizeof(void*) == 16" as pure_elf
+  artifact "normal AArch64 ELF\nFlags: 0x0\nsizeof(void*) == 8" as a64_elf
+  artifact "Release: toolchain-<ver>\ncheri-morello-toolchain-<ver>.tar.gz" as pure_rel
+  artifact "Release: toolchain-nonpurecap-<ver>\ncheri-morello-nonpurecap-toolchain-<ver>.tar.gz" as a64_rel
+}
+
+dev --> UC_pure_build
+dev --> UC_a64_build
+
+UC_pure_build --> clang : uses
+UC_pure_build --> pure_sys : --sysroot
+UC_pure_build --> pure_elf : produces
+UC_pure_build --> pure_rel
+
+UC_a64_build --> clang : uses
+UC_a64_build --> a64_sys : --sysroot
+UC_a64_build --> a64_elf : produces
+UC_a64_build --> a64_rel
+
+UC_pure_run --> pure_elf
+UC_pure_run --> pure_sys : purecap rootfs/initramfs
+UC_pure_run --> kernel : same booted kernel
+
+UC_a64_run --> a64_elf
+UC_a64_run --> a64_sys : non-purecap rootfs/initramfs
+UC_a64_run --> kernel : same booted kernel (COMPAT64)
+
+note bottom of a64_sys
+  Separate sysroot and separate rootfs image.
+  C++ runtimes are built with a private resource-dir so the
+  purecap clang resource-dir builtins symlink is not overwritten.
+end note
+
+note right of pure_elf
+  Purecap OOB pointer write faults (capability bounds).
+  Smoke /init verifies oob crashes and "segv" handler reports
+  SIGSEGV si_code and exits 139.
+end note
+
+note right of a64_elf
+  Non-purecap plain pointers have no capability bounds.
+  Smoke /init verifies oob is not trapped and reports EXPECTED
+  (undefined behavior on non-purecap AArch64), and "segv"
+  handler reports SIGSEGV si_code and exits 139.
+end note
+
+note bottom
+  Hybrid (AAPCS + __capability) was dropped as too complicated.
+  Workflow split: cheri-dual-abi.yml (push/manual) builds LLVM/kernel/QEMU once,
+  then purecap and non-purecap userland/rootfs/smoke in parallel jobs.
+end note
+
+@enduml
