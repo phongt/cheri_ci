@@ -1,9 +1,9 @@
 name: cheri-morello-toolchain
 on:
+  # Kept for manual reruns of the original purecap-only pipeline.
+  # Normal pushes use .github/workflows/cheri-dual-abi.yml.
   workflow_dispatch:
-  push:
-    branches:
-      - main
+
 
 permissions:
   contents: write
