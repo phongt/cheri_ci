@@ -32,6 +32,7 @@ $(error Unsupported ABI '$(ABI)' (expected purecap or aarch64))
 endif
 
 QEMU        ?= $(firstword $(wildcard $(CHERI_ALLIANCE_SDK_BIN)/qemu-system-morello $(SDK_BIN)/qemu-system-morello) $(shell command -v qemu-system-morello 2>/dev/null))
+QEMU_TIMEOUT ?= 300
 
 CC          := $(SDK_BIN)/clang
 CXX         := $(SDK_BIN)/clang++
@@ -260,15 +261,16 @@ test: rootfs
 		echo "Error: qemu-system-morello not found. Run with: make -f $(lastword $(MAKEFILE_LIST)) test QEMU=/path/to/qemu-system-morello"; \
 		exit 1; \
 	fi
-	@echo "=== Booting Morello Linux under $(QEMU) (ABI=$(ABI)) ==="
-	$(QEMU) \
+	@echo "=== Booting Morello Linux under $(QEMU) (ABI=$(ABI), timeout $(QEMU_TIMEOUT)s) ==="
+	timeout $(QEMU_TIMEOUT) $(QEMU) \
 		-machine virt,gic-version=3 \
 		-cpu morello \
 		-smp 2 -m 1G \
+		-no-reboot \
 		-nographic \
 		-kernel $(KERNEL) \
 		-initrd $(TEST_INITRD) \
-		-append "console=ttyAMA0 rdinit=/init hash_pointers=always" | tee $(QEMU_LOG)
+		-append "console=ttyAMA0 rdinit=/init hash_pointers=always panic=-1" | tee $(QEMU_LOG)
 	@grep -q "$(PASS_MARKER)" $(QEMU_LOG)
 	@echo "=== All $(ABI) smoke tests passed ==="
 

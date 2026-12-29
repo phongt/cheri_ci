@@ -187,6 +187,13 @@ jobs:
           } > versions.txt
       - name: Smoke test (purecap, run in QEMU)
         run: ci/in-docker.sh ci/smoke.sh
+      - name: Disk use
+        if: always()
+        run: |
+          df -h / || true
+          du -sh "$CHERI_ROOT"/* || true
+          du -sh "$CCACHE_DIR" || true
+          ci/in-docker.sh ccache -s || true
       - name: Package
         run: |
           tar -C "$CHERI_ROOT/output" -czf "$ASSET_NAME" morello-sdk cheri-alliance-sdk
@@ -278,6 +285,13 @@ jobs:
           } > versions.txt
       - name: Smoke test (non-purecap AArch64, run in QEMU on shared purecap kernel)
         run: ci/in-docker.sh ci/smoke-aarch64.sh
+      - name: Disk use
+        if: always()
+        run: |
+          df -h / || true
+          du -sh "$CHERI_ROOT"/* || true
+          du -sh "$CCACHE_DIR" || true
+          ci/in-docker.sh ccache -s || true
       - name: Package
         run: |
           tar -C "$CHERI_ROOT/output" -czf "$ASSET_NAME" \
