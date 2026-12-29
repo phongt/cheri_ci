@@ -1,4 +1,4 @@
-ARG BASE=ghcr.io/eclipse-score/devcontainer:v1.16.0
+ARG BASE=ghcr.io/eclipse-score/devcontainer:v1.16.0@sha256:d35b115dd8f4437527ac06579383df79d8c28483cbf475a92b4487ac1aee1e25
 FROM ${BASE}
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
