@@ -10,6 +10,11 @@ permissions:
 
 env:
   CHERIBUILD_REF: c7cc57c3c40259d491c8682cc4f332762dcce164
+  LLVM_REF: 02213118f10ac2adb30995888f2ae5a462dd647b
+  KERNEL_REF: 60b67f481b673d3d96fd8cb1dd1b52f6c5b01e9e
+  QEMU_REF: 7cf5228f54b31fd33b0b4ed23a3af032022e27be
+  MUSL_REF: 38bf75bb2efd4756d4c5295a98e62de0bd963390
+  BUSYBOX_REF: 33383d196512cb40d8fe4a3bda8793651b5647dc
   CCACHE_MAXSIZE: 4G
 
 jobs:
@@ -64,6 +69,8 @@ jobs:
           ci/in-docker.sh ./cheribuild/cheribuild.py linux-kernel-morello-purecap -d -f --make-jobs 4 \
             --morello-llvm-native/build-minimal-toolchain \
             --morello-llvm-native/use-ccache \
+            --morello-llvm-native/git-revision "$LLVM_REF" \
+            --linux-kernel-morello-purecap/git-revision "$KERNEL_REF" \
             --source-root /cheri
           df -h /
       - name: Build CHERI Alliance QEMU (morello-softmmu)
@@ -71,6 +78,7 @@ jobs:
           ci/in-docker.sh ./cheribuild/cheribuild.py cheri-alliance-qemu -d -f --make-jobs 4 \
             --cheri-alliance-qemu/targets=morello-softmmu \
             --cheri-alliance-qemu/no-use-lto \
+            --cheri-alliance-qemu/git-revision "$QEMU_REF" \
             --source-root /cheri
       - name: Record versions
         run: |
@@ -157,11 +165,21 @@ jobs:
           rm -rf cheribuild
           git clone https://github.com/CTSRD-CHERI/cheribuild.git
           git -C cheribuild checkout "$CHERIBUILD_REF"
-      - name: Fetch musl and busybox sources
+      - name: Fetch musl and busybox sources (pinned revisions)
         run: |
           mkdir -p "$CHERI_ROOT"
-          [ -d "$CHERI_ROOT/muslc/.git" ] || git clone --depth 1 https://github.com/CHERI-Alliance/musl.git "$CHERI_ROOT/muslc"
-          [ -d "$CHERI_ROOT/busybox/.git" ] || git clone --depth 1 https://github.com/CHERI-Alliance/busybox.git "$CHERI_ROOT/busybox"
+          fetch_pin() {
+            local dir="$1" url="$2" sha="$3"
+            if [ ! -d "$CHERI_ROOT/$dir/.git" ]; then
+              git init -q "$CHERI_ROOT/$dir"
+              git -C "$CHERI_ROOT/$dir" remote add origin "$url"
+            fi
+            git -C "$CHERI_ROOT/$dir" fetch --depth 1 origin "$sha"
+            git -C "$CHERI_ROOT/$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$CHERI_ROOT/$dir" rev-parse HEAD)" = "$sha"
+          }
+          fetch_pin muslc https://github.com/CHERI-Alliance/musl.git "$MUSL_REF"
+          fetch_pin busybox https://github.com/CHERI-Alliance/busybox.git "$BUSYBOX_REF"
       - name: Build Docker image
         run: docker build --pull -t cheri-build ci/
       - name: Build purecap musl, compiler-rt and busybox
@@ -264,11 +282,21 @@ jobs:
           restore-keys: |
             ccache-aarch64-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-
             ccache-aarch64-${{ runner.os }}-
-      - name: Fetch musl and busybox sources
+      - name: Fetch musl and busybox sources (pinned revisions)
         run: |
           mkdir -p "$CHERI_ROOT"
-          [ -d "$CHERI_ROOT/muslc/.git" ] || git clone --depth 1 https://github.com/CHERI-Alliance/musl.git "$CHERI_ROOT/muslc"
-          [ -d "$CHERI_ROOT/busybox/.git" ] || git clone --depth 1 https://github.com/CHERI-Alliance/busybox.git "$CHERI_ROOT/busybox"
+          fetch_pin() {
+            local dir="$1" url="$2" sha="$3"
+            if [ ! -d "$CHERI_ROOT/$dir/.git" ]; then
+              git init -q "$CHERI_ROOT/$dir"
+              git -C "$CHERI_ROOT/$dir" remote add origin "$url"
+            fi
+            git -C "$CHERI_ROOT/$dir" fetch --depth 1 origin "$sha"
+            git -C "$CHERI_ROOT/$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$CHERI_ROOT/$dir" rev-parse HEAD)" = "$sha"
+          }
+          fetch_pin muslc https://github.com/CHERI-Alliance/musl.git "$MUSL_REF"
+          fetch_pin busybox https://github.com/CHERI-Alliance/busybox.git "$BUSYBOX_REF"
       - name: Build Docker image
         run: docker build --pull -t cheri-build ci/
       - name: Build non-purecap AArch64 sysroot and rootfs
