@@ -33,6 +33,8 @@ endif
 
 QEMU        ?= $(firstword $(wildcard $(CHERI_ALLIANCE_SDK_BIN)/qemu-system-morello $(SDK_BIN)/qemu-system-morello) $(shell command -v qemu-system-morello 2>/dev/null))
 QEMU_TIMEOUT ?= 300
+# Bundled QEMU data dir (ROMs such as efi-virtio.rom) next to bin/qemu-system-morello.
+QEMU_DATA_DIR := $(firstword $(wildcard $(dir $(QEMU))../share/qemu) $(wildcard $(CHERI_ALLIANCE_SDK_BIN)/../share/qemu))
 
 CC          := $(SDK_BIN)/clang
 CXX         := $(SDK_BIN)/clang++
@@ -263,6 +265,7 @@ test: rootfs
 	fi
 	@echo "=== Booting Morello Linux under $(QEMU) (ABI=$(ABI), timeout $(QEMU_TIMEOUT)s) ==="
 	timeout $(QEMU_TIMEOUT) $(QEMU) \
+		$(if $(QEMU_DATA_DIR),-L $(QEMU_DATA_DIR)) \
 		-machine virt,gic-version=3 \
 		-cpu morello \
 		-smp 2 -m 1G \

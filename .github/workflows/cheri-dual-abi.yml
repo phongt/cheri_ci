@@ -90,6 +90,7 @@ jobs:
           tar -C "$CHERI_ROOT" -I 'zstd -T0 -3' -cf base-toolchain.tar.zst \
             output/morello-sdk \
             output/cheri-alliance-sdk/bin/qemu-system-morello \
+            output/cheri-alliance-sdk/share/qemu \
             output/cheri-alliance-sdk/linux/linux-morello-purecap/boot \
             output/cheri-alliance-sdk/linux/linux-morello-purecap/usr/include \
             morello-llvm-project/cmake \
@@ -297,6 +298,7 @@ jobs:
           tar -C "$CHERI_ROOT/output" -czf "$ASSET_NAME" \
             morello-sdk \
             cheri-alliance-sdk/bin/qemu-system-morello \
+            cheri-alliance-sdk/share/qemu \
             cheri-alliance-sdk/linux/linux-morello-aarch64 \
             cheri-alliance-sdk/linux/aarch64-resource-dir \
             cheri-alliance-sdk/linux/linux-morello-purecap/boot/Image
