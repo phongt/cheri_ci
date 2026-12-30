@@ -20,6 +20,17 @@ BB_BUILD="$BUILD_ROOT/busybox"
 ROOTFS="$BUILD_ROOT/rootfs"
 JOBS="${JOBS:-$(nproc)}"
 
+CCACHE_BIN=""
+CMAKE_CCACHE_ARGS=()
+if command -v ccache >/dev/null 2>&1; then
+  CCACHE_BIN="ccache"
+  CMAKE_CCACHE_ARGS=(
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache
+    -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+    -DCMAKE_ASM_COMPILER_LAUNCHER=ccache
+  )
+fi
+
 case "$SYSROOT" in
   */cheri-alliance-sdk/linux/linux-morello-aarch64) ;;
   *) echo "Refusing to clean unexpected SYSROOT: $SYSROOT" >&2; exit 1 ;;
@@ -68,12 +79,12 @@ LDFLAGS_COMMON="-lclang_rt.builtins-aarch64 --target=$TARGET -B$SDK $ARCH_FLAGS 
 
 (
   cd "$MUSL_BUILD"
-  CC="$SDK/clang $COMMON_FLAGS" \
-  CXX="$SDK/clang++ $COMMON_FLAGS" \
+  CC="${CCACHE_BIN:+$CCACHE_BIN }$SDK/clang $COMMON_FLAGS" \
+  CXX="${CCACHE_BIN:+$CCACHE_BIN }$SDK/clang++ $COMMON_FLAGS" \
   CFLAGS="$COMMON_FLAGS" \
   CXXFLAGS="$COMMON_FLAGS" \
   LDFLAGS="$LDFLAGS_COMMON" \
-  CPP="$SDK/clang-cpp $COMMON_FLAGS" \
+  CPP="${CCACHE_BIN:+$CCACHE_BIN }$SDK/clang-cpp $COMMON_FLAGS" \
   LD="$SDK/ld.lld" \
     "$MUSL_SRC/configure" --target="$TARGET" --prefix= --libdir=/lib --enable-shared
   make -j"$JOBS" DESTDIR="$SYSROOT" install-headers
@@ -81,6 +92,7 @@ LDFLAGS_COMMON="-lclang_rt.builtins-aarch64 --target=$TARGET -B$SDK $ARCH_FLAGS 
 
 # 2. compiler-rt builtins for aarch64-linux-musl.
 cmake -G Ninja -S "$CRT_SRC" -B "$CRT_BUILD" \
+  "${CMAKE_CCACHE_ARGS[@]}" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER="$SDK/clang" \
   -DCMAKE_CXX_COMPILER="$SDK/clang++" \
@@ -121,7 +133,7 @@ CXX_TRIPLE="$TARGET" \
   "$(dirname "$0")/build-cxx-runtimes.sh"
 
 # 4. Static non-purecap busybox and pure AArch64 base initramfs.
-BB_CC="$SDK/clang --target=$TARGET -B$SDK $ARCH_FLAGS -resource-dir=$RESOURCE_DIR --sysroot=$SYSROOT -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -L$SYSROOT/lib -L$SYSROOT/lib/linux -L$SYSROOT/usr/lib"
+BB_CC="${CCACHE_BIN:+$CCACHE_BIN }$SDK/clang --target=$TARGET -B$SDK $ARCH_FLAGS -resource-dir=$RESOURCE_DIR --sysroot=$SYSROOT -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -L$SYSROOT/lib -L$SYSROOT/lib/linux -L$SYSROOT/usr/lib"
 BB_MAKE=(make -C "$BB_SRC" O="$BB_BUILD" ARCH=arm64 CROSS_COMPILE="" CC="$BB_CC" HOSTCC=cc)
 
 "${BB_MAKE[@]}" morello_busybox_defconfig
