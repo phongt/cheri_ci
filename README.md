@@ -45,20 +45,27 @@ ci/in-docker.sh ccache -s
 
 ### Release tags, artifacts, and retention
 
-Each run computes one `BUILD_VERSION` (`v<run_number>.<attempt>-g<short_sha>-<yyyymmdd>`) in `base` and passes it to both downstream jobs.
+Each run computes one `BUILD_ID` in `base` and passes it to both downstream jobs:
+
+```text
+BUILD_ID=<UTC_YYYYMMDD>.r<github_run_number>.g<short_sha>
+# example: 20261230.r204.g29fdd21
+```
+
+The ID is sortable and traceable (date + CI run + commit). The run attempt is not part of the public identity (reruns can overwrite the same release assets); full provenance (including `run_id`/`run_attempt` and all pinned refs) is recorded in `versions.txt` and `manifest.json`.
 
 | Track | GitHub pre-release tag | Release asset |
 |---|---|---|
-| Purecap | `toolchain-<BUILD_VERSION>` | `cheri-morello-toolchain-<BUILD_VERSION>.tar.gz` |
-| Plain AArch64 | `toolchain-aarch64-<BUILD_VERSION>` | `cheri-morello-aarch64-toolchain-<BUILD_VERSION>.tar.gz` |
+| Purecap | `toolchain-purecap-<BUILD_ID>` | `cheri-morello-toolchain-purecap-<BUILD_ID>.tar.gz` |
+| Plain AArch64 | `toolchain-aarch64-<BUILD_ID>` | `cheri-morello-aarch64-toolchain-<BUILD_ID>.tar.gz` |
 
-Each release also carries `<asset>.sha256` and `versions.txt` (exact git SHAs of every source checkout).
+Each release also carries `<asset>.sha256`, `versions.txt` (exact git SHAs of every source checkout), and `manifest.json` (machine-readable build metadata, `schema: 1`).
 
 Retention rules:
 
 - Actions `base-toolchain-*` artifact: **7 days**.
-- Actions `cheri-morello[-aarch64]-toolchain-*` artifacts: **14 days**.
-- GitHub Releases do **not** expire on their own, so after publishing, each track prunes its own older pre-releases (including their git tags) and **keeps only the newest 5**. Purecap pruning explicitly ignores `toolchain-aarch64-*` tags. Non-prerelease releases are never pruned.
+- Actions `cheri-morello-toolchain-*` artifacts: **14 days**.
+- GitHub Releases do **not** expire on their own, so after publishing, each track prunes its own older pre-releases (including their git tags) and **keeps only the newest 5**. Purecap pruning matches `toolchain-purecap-*` (and legacy `toolchain-*` excluding `toolchain-aarch64-*`); aarch64 pruning matches `toolchain-aarch64-*`. Non-prerelease releases are never pruned.
 
 ## Pinned inputs
 
@@ -82,7 +89,7 @@ Download the `.tar.gz` and `.sha256` from [GitHub Releases](https://github.com/p
 
 ```sh
 gh release list --repo phongt/cheri_ci
-TAG=toolchain-vX.Y.Z-gXXXXXXX-YYYYMMDD   # or toolchain-aarch64-... for plain AArch64
+TAG=toolchain-purecap-YYYYMMDD.rN.gXXXXXXX   # or toolchain-aarch64-YYYYMMDD.rN.gXXXXXXX
 mkdir -p dl && cd dl
 gh release download "$TAG" --repo phongt/cheri_ci
 sha256sum -c ./*.sha256
@@ -94,7 +101,7 @@ Both tarballs are created with `tar -C "$CHERI_ROOT/output" ...`, so their top-l
 
 ```sh
 mkdir -p cheri-root/output
-tar -C cheri-root/output -xzf cheri-morello-toolchain-*.tar.gz
+tar -C cheri-root/output -xzf cheri-morello-toolchain-purecap-*.tar.gz
 # For plain AArch64 use the aarch64 tarball instead:
 # tar -C cheri-root/output -xzf cheri-morello-aarch64-toolchain-*.tar.gz
 ```
