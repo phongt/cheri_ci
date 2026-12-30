@@ -16,6 +16,25 @@ The single active workflow is [`.github/workflows/cheri-dual-abi.yml`](.github/w
 1. **`base`** — builds Morello LLVM 17 (`morello-sdk`), the purecap Linux kernel, and CHERI Alliance QEMU (`qemu-system-morello`, `morello-softmmu` only) inside a Docker build image (`ci/Dockerfile`), then uploads a cached base toolchain artifact.
 2. **`purecap`** and **`nonpurecap`** — run in parallel after `base`. Each restores the base toolchain into its own clean directory, builds its own sysroot/rootfs with separate ccache directories, builds and QEMU-boots the shared smoke sources (`tests/cheri_smoke.c`, `tests/cheri_smoke.cpp`), packages a standalone `.tar.gz`, and **re-verifies that tarball from a clean-room extraction in QEMU** before publishing.
 
+### Ccache
+
+`ci/in-docker.sh` mounts `$CCACHE_DIR` into the build container at `/ccache` with `CCACHE_MAXSIZE=4G` (overridable), and `actions/cache` restores/saves one ccache per job (`.ccache-llvm` for `base`, `.ccache-purecap` for `purecap`, `.ccache-aarch64` for `nonpurecap`). Cache keys include `ci/**` and `.github/workflows/cheri-dual-abi.yml`.
+
+All compiled components now go through ccache: LLVM, the purecap Linux kernel, CHERI Alliance QEMU, musl, compiler-rt builtins, C++ runtimes, and BusyBox (both purecap and non-purecap AArch64). `ccache -s` is printed at the end of relevant build steps.
+
+`ci/patches/cheribuild-ccache.patch` is a local patch against the pinned `CHERIBUILD_REF` that enables cheribuild's `<target>/use-ccache` option for the kernel, QEMU, musl and BusyBox targets. It is applied in `base` and `purecap` right after cloning cheribuild; once upstreamed, bump `CHERIBUILD_REF` and remove `ci/patches/` and the two apply steps.
+
+To check ccache locally with a persistent cache directory:
+
+```sh
+export CCACHE_DIR="$PWD/.ccache-cheri"
+export CHERI_ROOT="$PWD/cheri-root"
+ci/in-docker.sh ccache -z
+# Run cheribuild commands with --<target>/use-ccache (or ci/build-aarch64-sysroot.sh),
+# optionally with -c to force a full recompile from cache:
+ci/in-docker.sh ccache -s
+```
+
 ### Triggers and permissions
 
 - **Push to `main`**: full pipeline and release publishing.
