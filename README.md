@@ -97,7 +97,7 @@ sha256sum -c ./*.sha256
 
 ### Archive layout
 
-Both tarballs are created with `tar -C "$CHERI_ROOT/output" ...`, so their top-level entries are `morello-sdk/` and `cheri-alliance-sdk/`. Extract them into an `output/` directory inside a root folder of your choice (examples below use `./cheri-root`):
+Both tarballs are created with `tar -C "$CHERI_ROOT/output" ...`, so their top-level entries are `morello-sdk/` and `cheri-alliance-sdk/`. Extract them into an `output/` directory inside a root folder of your choice (examples below use `./cheri-root`). Symlinks are sysroot-relative (in particular `lib/ld-musl-*.so* -> libc.so`), so the extracted sysroots work directly without being mounted at `/` — this is checked on every release tarball with `ci/check-symlinks.sh`:
 
 ```sh
 mkdir -p cheri-root/output

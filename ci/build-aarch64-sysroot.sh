@@ -123,6 +123,9 @@ ln -sfn linux/clang_rt.crtend-aarch64.o "$SYSROOT/lib/crtendS.o"
 # Finish musl build and install into $SYSROOT.
 make -C "$MUSL_BUILD" -j"$JOBS"
 make -C "$MUSL_BUILD" DESTDIR="$SYSROOT" install
+# musl's install target creates an absolute /lib/libc.so loader symlink; make it
+# sysroot-relative before it is copied into the base rootfs/initramfs too.
+"$(dirname "$0")/normalize-loader-symlinks.sh" "$SYSROOT"
 
 # 3. C++ runtimes (libc++, libc++abi, libunwind) with plain AArch64 resource-dir.
 CXX_SYSROOT="$SYSROOT" \
