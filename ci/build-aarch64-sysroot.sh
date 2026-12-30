@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build a non-purecap (normal AArch64) musl + compiler-rt + C++ runtimes sysroot
+# Build a plain AArch64 (no CHERI capabilities) musl + compiler-rt + C++ runtimes sysroot
 # and a pure AArch64 busybox base initramfs, using the existing morello-sdk clang.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
@@ -67,13 +67,13 @@ else
     ARCH=arm64 headers_install INSTALL_HDR_PATH="$SYSROOT/usr"
 fi
 
-# Dedicated compiler resource dir for non-purecap builtins (relative symlinks so
+# Dedicated compiler resource dir for plain AArch64 builtins (relative symlinks so
 # the directory stays valid inside the release tarball too).
 RES_INC="$("$SDK/clang" -print-resource-dir)/include"
 ln -sfn "$(realpath -m --relative-to="$RESOURCE_DIR" "$RES_INC")" "$RESOURCE_DIR/include"
 ln -sfn "$(realpath -m --relative-to="$RESOURCE_DIR/lib" "$SYSROOT/lib/linux")" "$RESOURCE_DIR/lib/linux"
 
-# 1. Non-purecap musl (configure WITHOUT --enable-morello).
+# 1. Plain AArch64 musl (configure WITHOUT --enable-morello).
 COMMON_FLAGS="--target=$TARGET -B$SDK $ARCH_FLAGS -I$RES_INC -Wno-error=unused-command-line-argument --sysroot=$SYSROOT"
 LDFLAGS_COMMON="-lclang_rt.builtins-aarch64 --target=$TARGET -B$SDK $ARCH_FLAGS -fuse-ld=lld --ld-path=$SDK/ld.lld -L$SYSROOT/lib -L$SYSROOT/lib/linux"
 
@@ -124,7 +124,7 @@ ln -sfn linux/clang_rt.crtend-aarch64.o "$SYSROOT/lib/crtendS.o"
 make -C "$MUSL_BUILD" -j"$JOBS"
 make -C "$MUSL_BUILD" DESTDIR="$SYSROOT" install
 
-# 3. C++ runtimes (libc++, libc++abi, libunwind) with non-purecap resource-dir.
+# 3. C++ runtimes (libc++, libc++abi, libunwind) with plain AArch64 resource-dir.
 CXX_SYSROOT="$SYSROOT" \
 CXX_BUILD_DIR="$CHERI_ROOT/build/cxx-runtimes-linux-morello-aarch64" \
 CXX_RESOURCE_DIR="$RESOURCE_DIR" \
@@ -132,7 +132,7 @@ CXX_ARCH_FLAGS="$ARCH_FLAGS" \
 CXX_TRIPLE="$TARGET" \
   "$(dirname "$0")/build-cxx-runtimes.sh"
 
-# 4. Static non-purecap busybox and pure AArch64 base initramfs.
+# 4. Static plain AArch64 busybox and pure AArch64 base initramfs.
 BB_CC="${CCACHE_BIN:+$CCACHE_BIN }$SDK/clang --target=$TARGET -B$SDK $ARCH_FLAGS -resource-dir=$RESOURCE_DIR --sysroot=$SYSROOT -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -L$SYSROOT/lib -L$SYSROOT/lib/linux -L$SYSROOT/usr/lib"
 BB_MAKE=(make -C "$BB_SRC" O="$BB_BUILD" ARCH=arm64 CROSS_COMPILE="" CC="$BB_CC" HOSTCC=cc)
 
@@ -158,7 +158,7 @@ mkdir -p /proc /sys /tmp
 mount -t proc none /proc 2>/dev/null || true
 mount -t sysfs none /sys 2>/dev/null || true
 mount -t tmpfs none /tmp 2>/dev/null || true
-echo "Morello non-purecap AArch64 rootfs"
+echo "Morello plain AArch64 rootfs"
 export PS1='morello-aarch64# '
 exec /bin/sh
 EOF
@@ -170,6 +170,6 @@ mkdir -p "$SYSROOT/boot"
   find . -print0 | cpio --null -o --format=newc --owner=0:0 2>/dev/null | gzip -9 > "$SYSROOT/boot/initramfs.cpio.gz"
 )
 
-echo "=== Non-purecap AArch64 sysroot summary ==="
+echo "=== Plain AArch64 sysroot summary ==="
 "$SDK/llvm-readelf" -h "$SYSROOT/lib/libc.so" | grep -E "Class:|Machine:|Flags:"
 ls -la "$SYSROOT/lib/ld-musl-aarch64.so.1" "$SYSROOT/boot/initramfs.cpio.gz"

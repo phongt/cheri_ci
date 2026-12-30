@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
         puts("FAIL: purecap capability bounds did not trap OOB write");
         return 1;
 #else
-        puts("EXPECTED: OOB write not trapped (undefined behavior on non-purecap AArch64 without purecap bounds)");
+        puts("EXPECTED: OOB write not trapped (undefined behavior on plain AArch64 without purecap bounds)");
         return 0;
 #endif
     }
