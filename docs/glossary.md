@@ -32,5 +32,5 @@ Plain-language definitions for the ABI, platform, build, and CI terms used in th
 ## CI terms
 
 - **`base`, `purecap`, `aarch64` jobs** — `.github/workflows/cheri-dual-abi.yml` builds the shared LLVM/kernel/QEMU once in `base`, then `purecap` and `aarch64` run in parallel to build their own sysroot/rootfs, smoke test, and release tarball.
-- **`BUILD_VERSION`** — single version string (`v<run_number>.<attempt>-g<short_sha>-<yyyymmdd>`) computed in `base` and shared by both downstream jobs for release tags and asset names (`toolchain-<BUILD_VERSION>`, `toolchain-aarch64-<BUILD_VERSION>`).
+- **`BUILD_ID`** — single build identity string (`<UTC_YYYYMMDD>.r<run_number>.g<short_sha>`) computed in `base` and shared by both downstream jobs for release tags and asset names (`toolchain-purecap-<BUILD_ID>`, `toolchain-aarch64-<BUILD_ID>`).
 - **Clean-room tarball verification** — before publishing, each job extracts its finished `.tar.gz` into a fresh temporary directory and re-runs `make -f tests/Makefile ... clean all verify test` in QEMU against that extraction, so the published artifact is the exact thing tested.
