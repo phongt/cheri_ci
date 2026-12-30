@@ -8,7 +8,7 @@ CXX_TRIPLE="${CXX_TRIPLE:-$TRIPLE}"
 CXX_ARCH_FLAGS="${CXX_ARCH_FLAGS:-$ARCH_FLAGS}"
 
 # Ensure Clang's resource-dir finds compiler-rt builtins.
-# When CXX_RESOURCE_DIR is set (e.g. non-purecap AArch64), use a dedicated
+# When CXX_RESOURCE_DIR is set (e.g. plain AArch64), use a dedicated
 # resource-dir so the shared morello-sdk symlink stays on purecap.
 if [ -n "${CXX_RESOURCE_DIR:-}" ]; then
   mkdir -p "$CXX_RESOURCE_DIR/lib"
@@ -26,7 +26,7 @@ fi
 
 CCACHE_ARGS=()
 if command -v ccache >/dev/null 2>&1; then
-  CCACHE_ARGS=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+  CCACHE_ARGS=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_ASM_COMPILER_LAUNCHER=ccache)
 fi
 
 LINKER_FLAGS="-fuse-ld=lld -L$CXX_SYSROOT/lib -L$CXX_SYSROOT/lib/linux -L$CXX_SYSROOT/usr/lib"

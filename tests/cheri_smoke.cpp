@@ -84,7 +84,7 @@ static int overrun() {
   std::puts("FAIL: purecap capability bounds did not trap OOB write");
   return 1;
 #else
-  std::puts("EXPECTED: OOB write not trapped (undefined behavior on non-purecap AArch64 without purecap bounds)");
+  std::puts("EXPECTED: OOB write not trapped (undefined behavior on plain AArch64 without purecap bounds)");
   return 0;
 #endif
 }

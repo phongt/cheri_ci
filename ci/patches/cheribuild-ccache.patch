@@ -1,0 +1,162 @@
+diff --git a/pycheribuild/projects/build_qemu.py b/pycheribuild/projects/build_qemu.py
+index 4488c800..ca100d85 100644
+--- a/pycheribuild/projects/build_qemu.py
++++ b/pycheribuild/projects/build_qemu.py
+@@ -210,6 +210,10 @@ class BuildQEMUBase(AutotoolsProject):
+             self.fatal(f"Could not resolve venv interpreter {sys.executable}: missing {python_bin}")
+         return python_bin
+ 
++    @classmethod
++    def can_build_with_ccache(cls) -> bool:
++        return True
++
+     def setup(self):
+         super().setup()
+         # Disable some more unneeded things (we don't usually need the GUI frontends)
+@@ -272,6 +276,11 @@ class BuildQEMUBase(AutotoolsProject):
+         if ccinfo.compiler == "clang" and ccinfo.version >= (13, 0, 0):
+             self.common_warning_flags.append("-Wno-null-pointer-subtraction")
+             self.common_warning_flags.append("-Wno-bitwise-instead-of-logical")
++        cc = str(self.CC)
++        cxx = str(self.CXX)
++        if self.use_ccache:
++            cc = "ccache " + cc
++            cxx = "ccache " + cxx
+         self.configure_args.extend(
+             [
+                 "--disable-xen",
+@@ -279,8 +288,8 @@ class BuildQEMUBase(AutotoolsProject):
+                 "--disable-rdma",
+                 # Avoid failing build because of new compilers triggering new warnings that haven't been fixed yet.
+                 "--disable-werror",
+-                "--cxx=" + str(self.CXX),
+-                "--cc=" + str(self.CC),
++                "--cxx=" + cxx,
++                "--cc=" + cc,
+                 # Using /usr/bin/make on macOS breaks compilation DB creation with bear since SIP prevents it from
+                 # injecting shared libraries into any process that is installed as part of the system.
+                 "--make=" + self.make_args.command,
+diff --git a/pycheribuild/projects/cross/busybox.py b/pycheribuild/projects/cross/busybox.py
+index e8aa4f3d..9fcb270a 100644
+--- a/pycheribuild/projects/cross/busybox.py
++++ b/pycheribuild/projects/cross/busybox.py
+@@ -48,6 +48,11 @@ class BuildBusyBox(CrossCompileAutotoolsProject):
+     _supported_architectures = CompilationTargets.ALL_UPSTREAM_LINUX_TARGETS
+     make_kind = MakeCommandKind.GnuMake
+     _always_add_suffixed_targets = True
++
++    @classmethod
++    def can_build_with_ccache(cls) -> bool:
++        return True
++
+     init_hostname = "cheribuild-linux"
+     init_welcome_message = "Welcome to Linux (busybox)!"
+     init_prompt = "Linux"
+@@ -67,9 +72,14 @@ class BuildBusyBox(CrossCompileAutotoolsProject):
+         # Avoid dependency on libgcc_eh
+         self.COMMON_LDFLAGS.append("--unwindlib=none")
+         self.make_args.set(ARCH=self.busybox_arch, O=self.build_dir)
++        cc = self.commandline_to_str([self.CC, *self.essential_compiler_and_linker_flags])
++        hostcc = str(self.host_CC)
++        if self.use_ccache:
++            cc = "ccache " + cc
++            hostcc = "ccache " + hostcc
+         self.make_args.set(
+-            CC=self.commandline_to_str([self.CC, *self.essential_compiler_and_linker_flags]),
+-            HOSTCC=self.host_CC,
++            CC=cc,
++            HOSTCC=hostcc,
+             # Force busybox's Makefile not to use the triple for finding the toolchain
+             CROSS_COMPILE="",
+             LD=self.target_info.linker,
+diff --git a/pycheribuild/projects/cross/crosscompileproject.py b/pycheribuild/projects/cross/crosscompileproject.py
+index 1a2de25f..c70acdff 100644
+--- a/pycheribuild/projects/cross/crosscompileproject.py
++++ b/pycheribuild/projects/cross/crosscompileproject.py
+@@ -178,6 +178,15 @@ class CrossCompileAutotoolsProject(CrossCompileMixin, AutotoolsProject):
+                 self.set_configure_prog_with_args("CPP", self.CPP, cflags)
+                 if self._define_ld:
+                     self.add_configure_env_arg("LD", self.target_info.linker)
++            if self.use_ccache:
++                for prog in ("CC", "CXX", "CPP"):
++                    if prog in self.configure_environment:
++                        self.configure_environment[prog] = "ccache " + self.configure_environment[prog]
++                        if self._configure_supports_variables_on_cmdline:
++                            prefix = prog + "="
++                            for i, arg in enumerate(self.configure_args):
++                                if isinstance(arg, str) and arg.startswith(prefix):
++                                    self.configure_args[i] = prefix + "ccache " + arg[len(prefix) :]
+ 
+         # remove all empty items from environment:
+         env = {k: v for k, v in self.configure_environment.items() if v}
+diff --git a/pycheribuild/projects/cross/linux.py b/pycheribuild/projects/cross/linux.py
+index 9dbe43bc..a803960b 100644
+--- a/pycheribuild/projects/cross/linux.py
++++ b/pycheribuild/projects/cross/linux.py
+@@ -90,22 +90,36 @@ class BuildLinux(CrossCompileAutotoolsProject):
+             return "arm64"
+         raise LookupError()
+ 
++    @classmethod
++    def can_build_with_ccache(cls) -> bool:
++        return True
++
+     def setup(self) -> None:
+         super().setup()
+         self.make_args.add_flags("-f", self.source_dir / "Makefile")
+         compiler_info = get_compiler_info(self.CC, config=self.config)
++        cc = str(self.CC)
++        hostcc = str(self.host_CC)
++        hostcxx = str(self.host_CXX)
++        if self.use_ccache:
++            cc = "ccache " + cc
++            hostcc = "ccache " + hostcc
++            hostcxx = "ccache " + hostcxx
+ 
+         if compiler_info.is_gcc():
+             assert isinstance(self.target_info, LinuxGccTargetInfo)
+             self.make_args.set(CROSS_COMPILE=self.target_info._cross_compile_prefix)
++            if self.use_ccache:
++                self.make_args.set(CC=cc, HOSTCC=hostcc, HOSTCXX=hostcxx)
+         else:
+             self.make_args.set(
+                 CROSS_COMPILE=str(self.CC.parent) + "/",
+                 LLVM=str(self.CC.parent) + "/",
++                CC=cc,
+             )
+             # We only support building the kernel with LLVM/Clang
+-            self.make_args.set(HOSTCC=self.host_CC)
+-            self.make_args.set(HOSTCXX=self.host_CXX)
++            self.make_args.set(HOSTCC=hostcc)
++            self.make_args.set(HOSTCXX=hostcxx)
+ 
+         self.make_args.set(KBUILD_ABS_SRCTREE=self.source_dir.absolute())
+         self.make_args.set(ARCH=self.linux_arch)
+diff --git a/pycheribuild/projects/cross/muslc.py b/pycheribuild/projects/cross/muslc.py
+index 2664d4c4..5afbb7c5 100644
+--- a/pycheribuild/projects/cross/muslc.py
++++ b/pycheribuild/projects/cross/muslc.py
+@@ -53,6 +53,10 @@ class BuildMuslc(CrossCompileAutotoolsProject):
+     make_kind = MakeCommandKind.GnuMake
+     _always_add_suffixed_targets = True
+ 
++    @classmethod
++    def can_build_with_ccache(cls) -> bool:
++        return True
++
+     @classmethod
+     def dependencies(cls, config) -> "tuple[str, ...]":
+         ti = typing.cast(type[LinuxTargetInfoBase], cls.get_crosscompile_target().target_info_cls)
+diff --git a/pycheribuild/projects/project.py b/pycheribuild/projects/project.py
+index 2032ce5c..9e64bea6 100644
+--- a/pycheribuild/projects/project.py
++++ b/pycheribuild/projects/project.py
+@@ -617,6 +617,8 @@ class Project(SimpleProject):
+         return self.can_use_lto(ccinfo) and ccinfo.compiler != "gcc"
+ 
+     def check_system_dependencies(self) -> None:
++        if self.use_ccache:
++            self.check_required_system_tool("ccache", apt="ccache")
+         # Check that the make command exists (this will also add it to the required system tools)
+         if self.make_args.command is None:
+             self.fatal("Make command not set!")

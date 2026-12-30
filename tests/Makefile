@@ -1,5 +1,5 @@
-# Defaults match ci/env.sh layout (ABI=purecap). Pass ABI=aarch64 for non-purecap
-# normal AArch64 tests against linux-morello-aarch64 on the shared purecap kernel.
+# Defaults match ci/env.sh layout (ABI=purecap). Pass ABI=aarch64 for plain AArch64
+# tests against linux-morello-aarch64 on the shared purecap kernel.
 ABI                     ?= purecap
 CHERI_ROOT              ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../cheri-root)
 SDK_BIN                 ?= $(CHERI_ROOT)/output/morello-sdk/bin
@@ -211,7 +211,7 @@ $(TEST_INITRD): $(TARGETS) $(BASE_INITRD) $(lastword $(MAKEFILE_LIST))
 		'if [ -c /dev/console ]; then' \
 		'    exec </dev/console >/dev/console 2>&1' \
 		'fi' \
-		'echo "=== Running Non-purecap AArch64 Smoke Tests ==="' \
+		'echo "=== Running Plain AArch64 Smoke Tests ==="' \
 		'check_oob() {' \
 		'    app="$$1"' \
 		'    out=$$("$$app" oob 2>&1)' \
@@ -225,10 +225,10 @@ $(TEST_INITRD): $(TARGETS) $(BASE_INITRD) $(lastword $(MAKEFILE_LIST))
 		'        *"FAIL"*) good=0 ;;' \
 		'    esac' \
 		'    if [ "$$rc" -eq 0 ] && [ "$$good" -eq 1 ]; then' \
-		'        echo "oob $$app: PASS (not trapped as expected on non-purecap, status $$rc)"' \
+		'        echo "oob $$app: PASS (not trapped as expected on plain AArch64, status $$rc)"' \
 		'        return 0' \
 		'    fi' \
-		'    echo "oob $$app: FAIL (status $$rc, expected untrapped OOB write on non-purecap)"' \
+		'    echo "oob $$app: FAIL (status $$rc, expected untrapped OOB write on plain AArch64)"' \
 		'    return 1' \
 		'}' \
 		'check_segv() {' \

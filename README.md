@@ -3,23 +3,42 @@
 Builds a single Morello LLVM 17 toolchain and uses it to produce two separate Linux sysroots, rootfs images, QEMU boot tests, and release tarballs:
 
 - **Purecap (`ABI=purecap`)** — CHERI capability pointers (`sizeof(void*) == 16`, ELF flags `0x10000`), interpreter `/lib/ld-musl-aarch64_purecap.so.1`, boots directly on the Morello purecap kernel.
-- **Non-purecap AArch64 (`ABI=aarch64`)** — normal 64-bit AArch64 pointers (`sizeof(void*) == 8`, ELF flags `0x0`), interpreter `/lib/ld-musl-aarch64.so.1`, boots on the shared purecap kernel (`CONFIG_COMPAT64=y`). Undefined behavior on out-of-bounds writes is expected here because purecap capability bounds are not enforced.
+- **Plain AArch64 (`ABI=aarch64`)** — normal 64-bit AArch64 pointers (`sizeof(void*) == 8`, ELF flags `0x0`), interpreter `/lib/ld-musl-aarch64.so.1`, boots on the shared purecap kernel (`CONFIG_COMPAT64=y`). Undefined behavior on out-of-bounds writes is expected here because purecap capability bounds are not enforced. (Earlier releases called this track `nonpurecap`; see the [glossary](docs/glossary.md).)
 
 ![Morello CHERI ABI setup](docs/cheri-abi-setup.svg)
 
-Diagram source: [`docs/cheri-abi-setup.d2`](docs/cheri-abi-setup.d2) (rendered with [D2](https://d2lang.com/)).
+Diagram source: [`docs/cheri-abi-setup.d2`](docs/cheri-abi-setup.d2) (rendered with [D2](https://d2lang.com/)). For terminology (purecap, plain AArch64, hybrid, PCuABI, sysroot vs rootfs, and more), see the [glossary](docs/glossary.md).
 
 ## CI workflow
 
 The single active workflow is [`.github/workflows/cheri-dual-abi.yml`](.github/workflows/cheri-dual-abi.yml):
 
 1. **`base`** — builds Morello LLVM 17 (`morello-sdk`), the purecap Linux kernel, and CHERI Alliance QEMU (`qemu-system-morello`, `morello-softmmu` only) inside a Docker build image (`ci/Dockerfile`), then uploads a cached base toolchain artifact.
-2. **`purecap`** and **`nonpurecap`** — run in parallel after `base`. Each restores the base toolchain into its own clean directory, builds its own sysroot/rootfs with separate ccache directories, builds and QEMU-boots the shared smoke sources (`tests/cheri_smoke.c`, `tests/cheri_smoke.cpp`), packages a standalone `.tar.gz`, and **re-verifies that tarball from a clean-room extraction in QEMU** before publishing.
+2. **`purecap`** and **`aarch64`** — run in parallel after `base`. Each restores the base toolchain into its own clean directory, builds its own sysroot/rootfs with separate ccache directories, builds and QEMU-boots the shared smoke sources (`tests/cheri_smoke.c`, `tests/cheri_smoke.cpp`), packages a standalone `.tar.gz`, and **re-verifies that tarball from a clean-room extraction in QEMU** before publishing.
+
+### Ccache
+
+`ci/in-docker.sh` mounts `$CCACHE_DIR` into the build container at `/ccache` with `CCACHE_MAXSIZE=4G` (overridable), and `actions/cache` restores/saves one ccache per job (`.ccache-llvm` for `base`, `.ccache-purecap` for `purecap`, `.ccache-aarch64` for `aarch64`). Cache keys include `ci/**` and `.github/workflows/cheri-dual-abi.yml`.
+
+All compiled components now go through ccache: LLVM, the purecap Linux kernel, CHERI Alliance QEMU, musl, compiler-rt builtins, C++ runtimes, and BusyBox (both purecap and plain AArch64). `ccache -s` is printed at the end of relevant build steps.
+
+`ci/patches/cheribuild-ccache.patch` is a local patch against the pinned `CHERIBUILD_REF` that enables cheribuild's `<target>/use-ccache` option for the kernel, QEMU, musl and BusyBox targets. It is applied in `base` and `purecap` right after cloning cheribuild; once upstreamed, bump `CHERIBUILD_REF` and remove `ci/patches/` and the two apply steps.
+
+To check ccache locally with a persistent cache directory:
+
+```sh
+export CCACHE_DIR="$PWD/.ccache-cheri"
+export CHERI_ROOT="$PWD/cheri-root"
+ci/in-docker.sh ccache -z
+# Run cheribuild commands with --<target>/use-ccache (or ci/build-aarch64-sysroot.sh),
+# optionally with -c to force a full recompile from cache:
+ci/in-docker.sh ccache -s
+```
 
 ### Triggers and permissions
 
 - **Push to `main`**: full pipeline and release publishing.
-- **Pull request to `main`**: full pipeline including clean-room tarball verification, but **no GitHub Release or git tag is created or modified** (`Publish release asset` and `Prune old prereleases` are skipped via `if: github.event_name != 'pull_request'`). Default token permission is `contents: read` (`base` is always read-only; `purecap`/`nonpurecap` declare `contents: write` for release publishing, which fork PRs also downgrade to read-only).
+- **Pull request to `main`**: full pipeline including clean-room tarball verification, but **no GitHub Release or git tag is created or modified** (`Publish release asset` and `Prune old prereleases` are skipped via `if: github.event_name != 'pull_request'`). Default token permission is `contents: read` (`base` is always read-only; `purecap`/`aarch64` declare `contents: write` for release publishing, which fork PRs also downgrade to read-only).
 - **Manual (`workflow_dispatch`)**: full pipeline and release publishing.
 - Changes limited to `docs/**`, `**.md`, `**.d2`, or `**.svg` do not trigger runs on push/PR.
 - Concurrency group `${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: true` cancels superseded runs on the same branch/PR ref.
@@ -31,15 +50,15 @@ Each run computes one `BUILD_VERSION` (`v<run_number>.<attempt>-g<short_sha>-<yy
 | Track | GitHub pre-release tag | Release asset |
 |---|---|---|
 | Purecap | `toolchain-<BUILD_VERSION>` | `cheri-morello-toolchain-<BUILD_VERSION>.tar.gz` |
-| Non-purecap AArch64 | `toolchain-nonpurecap-<BUILD_VERSION>` | `cheri-morello-nonpurecap-toolchain-<BUILD_VERSION>.tar.gz` |
+| Plain AArch64 | `toolchain-aarch64-<BUILD_VERSION>` | `cheri-morello-aarch64-toolchain-<BUILD_VERSION>.tar.gz` |
 
 Each release also carries `<asset>.sha256` and `versions.txt` (exact git SHAs of every source checkout).
 
 Retention rules:
 
 - Actions `base-toolchain-*` artifact: **7 days**.
-- Actions `cheri-morello[-nonpurecap]-toolchain-*` artifacts: **14 days**.
-- GitHub Releases do **not** expire on their own, so after publishing, each track prunes its own older pre-releases (including their git tags) and **keeps only the newest 5**. Purecap pruning explicitly ignores `toolchain-nonpurecap-*` tags. Non-prerelease releases are never pruned.
+- Actions `cheri-morello[-aarch64]-toolchain-*` artifacts: **14 days**.
+- GitHub Releases do **not** expire on their own, so after publishing, each track prunes its own older pre-releases (including their git tags) and **keeps only the newest 5**. Purecap pruning explicitly ignores `toolchain-aarch64-*` tags. Non-prerelease releases are never pruned.
 
 ## Pinned inputs
 
@@ -63,7 +82,7 @@ Download the `.tar.gz` and `.sha256` from [GitHub Releases](https://github.com/p
 
 ```sh
 gh release list --repo phongt/cheri_ci
-TAG=toolchain-vX.Y.Z-gXXXXXXX-YYYYMMDD   # or toolchain-nonpurecap-... for non-purecap
+TAG=toolchain-vX.Y.Z-gXXXXXXX-YYYYMMDD   # or toolchain-aarch64-... for plain AArch64
 mkdir -p dl && cd dl
 gh release download "$TAG" --repo phongt/cheri_ci
 sha256sum -c ./*.sha256
@@ -76,12 +95,12 @@ Both tarballs are created with `tar -C "$CHERI_ROOT/output" ...`, so their top-l
 ```sh
 mkdir -p cheri-root/output
 tar -C cheri-root/output -xzf cheri-morello-toolchain-*.tar.gz
-# For non-purecap use the nonpurecap tarball instead:
-# tar -C cheri-root/output -xzf cheri-morello-nonpurecap-toolchain-*.tar.gz
+# For plain AArch64 use the aarch64 tarball instead:
+# tar -C cheri-root/output -xzf cheri-morello-aarch64-toolchain-*.tar.gz
 ```
 
 - **Purecap tarball** contains `morello-sdk` (clang/clang++ 17, `llvm-readelf`, lld), `qemu-system-morello`, `share/qemu`, and the full purecap `cheri-alliance-sdk` including `linux/linux-morello-purecap` (kernel `boot/Image` and `boot/initramfs.cpio.gz`).
-- **Non-purecap tarball** contains `morello-sdk`, `qemu-system-morello`, `share/qemu`, `aarch64-resource-dir`, `linux-morello-aarch64` sysroot/rootfs, and the purecap `boot/Image` so it boots standalone without needing the purecap sysroot.
+- **Plain AArch64 tarball** contains `morello-sdk`, `qemu-system-morello`, `share/qemu`, `aarch64-resource-dir`, `linux-morello-aarch64` sysroot/rootfs, and the purecap `boot/Image` so it boots standalone without needing the purecap sysroot.
 
 ### Host prerequisites for QEMU smoke tests
 
@@ -102,14 +121,14 @@ From the repository checkout (so `tests/` is present), with the tarballs extract
 # Purecap
 make -f tests/Makefile CHERI_ROOT="$PWD/cheri-root" clean all verify test
 
-# Non-purecap AArch64 (uses ABI=aarch64 flags and linux-morello-aarch64)
+# Plain AArch64 (uses ABI=aarch64 flags and linux-morello-aarch64)
 make -f tests/Makefile ABI=aarch64 CHERI_ROOT="$PWD/cheri-root" clean all verify test
 ```
 
 Expected markers in QEMU console output (`test` greps for these and fails if absent):
 
 - Purecap: `CHERI_SMOKE_PASS` — `oob` is trapped by capability bounds, `segv` prints `SIGSEGV si_code=` and exits `139`.
-- Non-purecap: `AARCH64_SMOKE_PASS` — `oob` prints `EXPECTED: OOB write not trapped ...` (undefined behavior without purecap bounds), `segv` prints `SIGSEGV si_code=` and exits `139`.
+- Plain AArch64: `AARCH64_SMOKE_PASS` — `oob` prints `EXPECTED: OOB write not trapped ...` (undefined behavior without purecap bounds), `segv` prints `SIGSEGV si_code=` and exits `139`.
 
 ### Run smoke tests inside the `ci/Dockerfile` container (no host library setup)
 
@@ -122,7 +141,7 @@ docker run --rm -e HOME=/tmp -e CHERI_ROOT=/cheri \
   -v "$PWD/cheri-root:/cheri" -v "$PWD:/work" -w /work cheri-build \
   make -f tests/Makefile CHERI_ROOT=/cheri clean all verify test
 
-# Non-purecap AArch64
+# Plain AArch64
 docker run --rm -e HOME=/tmp -e CHERI_ROOT=/cheri \
   -v "$PWD/cheri-root:/cheri" -v "$PWD:/work" -w /work cheri-build \
   make -f tests/Makefile ABI=aarch64 CHERI_ROOT=/cheri clean all verify test

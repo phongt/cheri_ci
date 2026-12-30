@@ -71,7 +71,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-llvm-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/*', '.github/workflows/cheri-dual-abi.yml') }}
+          key: ccache-llvm-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/**', '.github/workflows/cheri-dual-abi.yml') }}
           restore-keys: |
             ccache-llvm-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-
             ccache-llvm-${{ runner.os }}-
@@ -80,6 +80,8 @@ jobs:
           rm -rf cheribuild
           git clone https://github.com/CTSRD-CHERI/cheribuild.git
           git -C cheribuild checkout "$CHERIBUILD_REF"
+      - name: Apply local cheribuild ccache patch
+        run: git -C cheribuild apply "$PWD/ci/patches/cheribuild-ccache.patch"
       - name: Build Docker image
         run: |
           docker build --pull -t cheri-build ci/
@@ -94,6 +96,7 @@ jobs:
             --morello-llvm-native/use-ccache \
             --morello-llvm-native/git-revision "$LLVM_REF" \
             --linux-kernel-morello-purecap/git-revision "$KERNEL_REF" \
+            --linux-kernel-morello-purecap/use-ccache \
             --source-root /cheri
           df -h /
           ci/in-docker.sh ccache -s
@@ -103,6 +106,7 @@ jobs:
             --cheri-alliance-qemu/targets=morello-softmmu \
             --cheri-alliance-qemu/no-use-lto \
             --cheri-alliance-qemu/git-revision "$QEMU_REF" \
+            --cheri-alliance-qemu/use-ccache \
             --source-root /cheri
           ci/in-docker.sh ccache -s
       - name: Record versions
@@ -184,7 +188,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-purecap-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/*', '.github/workflows/cheri-dual-abi.yml') }}
+          key: ccache-purecap-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/**', '.github/workflows/cheri-dual-abi.yml') }}
           restore-keys: |
             ccache-purecap-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-
             ccache-purecap-${{ runner.os }}-
@@ -193,6 +197,8 @@ jobs:
           rm -rf cheribuild
           git clone https://github.com/CTSRD-CHERI/cheribuild.git
           git -C cheribuild checkout "$CHERIBUILD_REF"
+      - name: Apply local cheribuild ccache patch
+        run: git -C cheribuild apply "$PWD/ci/patches/cheribuild-ccache.patch"
       - name: Fetch musl and busybox sources (pinned revisions)
         run: |
           mkdir -p "$CHERI_ROOT"
@@ -217,7 +223,8 @@ jobs:
             --skip-update \
             --no-include-toolchain-dependencies \
             --skip-dependency-filter 'linux-kernel-morello-purecap' \
-            --morello-llvm-native/use-ccache \
+            --muslc-linux-morello-purecap/use-ccache \
+            --busybox-linux-morello-purecap/use-ccache \
             --source-root /cheri
       - name: Build purecap C++ runtimes
         run: ci/in-docker.sh ci/build-cxx-runtimes.sh
@@ -310,7 +317,7 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          JQ_FILTER: '[.[] | select(.isPrerelease and (.tagName | startswith("toolchain-")) and ((.tagName | startswith("toolchain-nonpurecap-")) | not))] | sort_by(.createdAt) | reverse | .[5:][] | .tagName'
+          JQ_FILTER: '[.[] | select(.isPrerelease and (.tagName | startswith("toolchain-")) and ((.tagName | startswith("toolchain-aarch64-")) | not))] | sort_by(.createdAt) | reverse | .[5:][] | .tagName'
         run: |
           gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
             --json tagName,isPrerelease,createdAt --jq "$JQ_FILTER" | \
@@ -320,7 +327,7 @@ jobs:
               gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
             done
 
-  nonpurecap:
+  aarch64:
     needs: base
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -340,8 +347,8 @@ jobs:
           VERSION: ${{ needs.base.outputs.build_version }}
         run: |
           echo "BUILD_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "RELEASE_TAG=toolchain-nonpurecap-${VERSION}" >> "$GITHUB_ENV"
-          echo "ASSET_NAME=cheri-morello-nonpurecap-toolchain-${VERSION}.tar.gz" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=toolchain-aarch64-${VERSION}" >> "$GITHUB_ENV"
+          echo "ASSET_NAME=cheri-morello-aarch64-toolchain-${VERSION}.tar.gz" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - name: Download base toolchain
         uses: actions/download-artifact@v8
@@ -359,7 +366,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-aarch64-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/*', '.github/workflows/cheri-dual-abi.yml') }}
+          key: ccache-aarch64-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/**', '.github/workflows/cheri-dual-abi.yml') }}
           restore-keys: |
             ccache-aarch64-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-
             ccache-aarch64-${{ runner.os }}-
@@ -380,20 +387,20 @@ jobs:
           fetch_pin busybox https://github.com/CHERI-Alliance/busybox.git "$BUSYBOX_REF"
       - name: Build Docker image
         run: docker build --pull -t cheri-build ci/
-      - name: Build non-purecap AArch64 sysroot and rootfs
+      - name: Build plain AArch64 sysroot and rootfs
         run: ci/in-docker.sh ci/build-aarch64-sysroot.sh
       - name: Record versions
         run: |
           {
             cat "$CHERI_ROOT/versions-base.txt"
-            echo "# nonpurecap-aarch64 ${BUILD_VERSION}"
+            echo "# aarch64 ${BUILD_VERSION}"
             for d in "$CHERI_ROOT"/muslc "$CHERI_ROOT"/busybox "$CHERI_ROOT"/morello-llvm-project; do
               if [ -d "$d/.git" ]; then
                 echo "$(basename "$d") $(git -C "$d" rev-parse HEAD)"
               fi
             done
           } > versions.txt
-      - name: Smoke test (non-purecap AArch64, run in QEMU on shared purecap kernel)
+      - name: Smoke test (plain AArch64, run in QEMU on shared purecap kernel)
         run: ci/in-docker.sh ci/smoke-aarch64.sh
       - name: Disk use
         if: always()
@@ -430,7 +437,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES=$(cat <<'EOF'
-          Non-purecap (normal AArch64) sysroot/rootfs built with the same Morello LLVM 17 and QEMU smoke-tested on the shared purecap Morello kernel (`CONFIG_COMPAT64=y`). Includes `morello-sdk`, `qemu-system-morello`, `share/qemu`, the purecap `boot/Image`, and `aarch64-resource-dir`, and this exact tarball was re-verified from a clean-room extraction before publishing.
+          Plain AArch64 (no CHERI capabilities) sysroot/rootfs built with the same Morello LLVM 17 and QEMU smoke-tested on the shared purecap Morello kernel (`CONFIG_COMPAT64=y`). Includes `morello-sdk`, `qemu-system-morello`, `share/qemu`, the purecap `boot/Image`, and `aarch64-resource-dir`, and this exact tarball was re-verified from a clean-room extraction before publishing.
 
           ### Verify checksum
           ```sh
@@ -460,29 +467,29 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-              --title "Morello non-purecap AArch64 toolchain ${BUILD_VERSION}" \
+              --title "Morello plain AArch64 toolchain ${BUILD_VERSION}" \
               --notes "$NOTES" \
               "$ASSET_NAME" "${ASSET_NAME}.sha256" versions.txt
           fi
       - uses: actions/upload-artifact@v7
         with:
-          name: cheri-morello-nonpurecap-toolchain-${{ env.BUILD_VERSION }}
+          name: cheri-morello-aarch64-toolchain-${{ env.BUILD_VERSION }}
           path: |
             ${{ env.ASSET_NAME }}
             ${{ env.ASSET_NAME }}.sha256
             versions.txt
           retention-days: 14
           compression-level: 0
-      - name: Prune old prereleases (keep newest 5 for nonpurecap)
+      - name: Prune old prereleases (keep newest 5 for aarch64)
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          JQ_FILTER: '[.[] | select(.isPrerelease and (.tagName | startswith("toolchain-nonpurecap-")))] | sort_by(.createdAt) | reverse | .[5:][] | .tagName'
+          JQ_FILTER: '[.[] | select(.isPrerelease and (.tagName | startswith("toolchain-aarch64-")))] | sort_by(.createdAt) | reverse | .[5:][] | .tagName'
         run: |
           gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
             --json tagName,isPrerelease,createdAt --jq "$JQ_FILTER" | \
             while IFS= read -r tag; do
               [ -n "$tag" ] || continue
-              echo "Deleting old nonpurecap prerelease: $tag"
+              echo "Deleting old aarch64 prerelease: $tag"
               gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
             done
