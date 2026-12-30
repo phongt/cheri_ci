@@ -250,6 +250,8 @@ jobs:
               fi
             done
           } > versions.txt
+      - name: Normalize loader symlinks
+        run: ci/normalize-loader-symlinks.sh "$CHERI_ROOT/output/cheri-alliance-sdk/linux/linux-morello-purecap"
       - name: Smoke test (purecap, run in QEMU)
         run: ci/in-docker.sh ci/smoke.sh
       - name: Disk use
@@ -297,6 +299,7 @@ jobs:
           sha256sum -c "${ASSET_NAME}.sha256"
           tar -C "$REL_ROOT/output" -xzf "$ASSET_NAME"
           ls "$REL_ROOT/output" "$REL_ROOT/output/cheri-alliance-sdk"
+          ci/check-symlinks.sh "$REL_ROOT/output"
           CHERI_ROOT="$REL_ROOT" ci/in-docker.sh make -f tests/Makefile \
             BUILD_DIR=build_verify_purecap CHERI_ROOT=/cheri \
             clean all verify test
@@ -327,6 +330,7 @@ jobs:
           ```
           Expected: `CHERI_SMOKE_PASS` (`oob` traps on capability bounds; `segv` prints `SIGSEGV si_code=` and exits 139).
 
+          Loader symlinks are relative to their sysroot (`ld-musl-*.so* -> libc.so`).
           Exact source revisions are recorded in the attached `versions.txt` (machine-readable `manifest.json` is also attached).
           EOF
           )
@@ -437,6 +441,8 @@ jobs:
               fi
             done
           } > versions.txt
+      - name: Normalize loader symlinks
+        run: ci/normalize-loader-symlinks.sh "$CHERI_ROOT/output/cheri-alliance-sdk/linux/linux-morello-aarch64"
       - name: Smoke test (plain AArch64, run in QEMU on shared purecap kernel)
         run: ci/in-docker.sh ci/smoke-aarch64.sh
       - name: Disk use
@@ -490,6 +496,7 @@ jobs:
           sha256sum -c "${ASSET_NAME}.sha256"
           tar -C "$REL_ROOT/output" -xzf "$ASSET_NAME"
           ls "$REL_ROOT/output" "$REL_ROOT/output/cheri-alliance-sdk"
+          ci/check-symlinks.sh "$REL_ROOT/output"
           CHERI_ROOT="$REL_ROOT" ci/in-docker.sh make -f tests/Makefile \
             ABI=aarch64 BUILD_DIR=build_verify_aarch64 CHERI_ROOT=/cheri \
             clean all verify test
@@ -520,6 +527,7 @@ jobs:
           ```
           Expected: `AARCH64_SMOKE_PASS` (`oob` is intentionally not trapped without purecap bounds; `segv` prints `SIGSEGV si_code=` and exits 139).
 
+          Loader symlinks are relative to their sysroot (`ld-musl-*.so* -> libc.so`).
           Exact source revisions are recorded in the attached `versions.txt` (machine-readable `manifest.json` is also attached).
           EOF
           )
