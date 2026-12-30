@@ -71,7 +71,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-llvm-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/*', '.github/workflows/cheri-dual-abi.yml') }}
+          key: ccache-llvm-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/**', '.github/workflows/cheri-dual-abi.yml') }}
           restore-keys: |
             ccache-llvm-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-
             ccache-llvm-${{ runner.os }}-
@@ -80,6 +80,8 @@ jobs:
           rm -rf cheribuild
           git clone https://github.com/CTSRD-CHERI/cheribuild.git
           git -C cheribuild checkout "$CHERIBUILD_REF"
+      - name: Apply local cheribuild ccache patch
+        run: git -C cheribuild apply "$PWD/ci/patches/cheribuild-ccache.patch"
       - name: Build Docker image
         run: |
           docker build --pull -t cheri-build ci/
@@ -94,6 +96,7 @@ jobs:
             --morello-llvm-native/use-ccache \
             --morello-llvm-native/git-revision "$LLVM_REF" \
             --linux-kernel-morello-purecap/git-revision "$KERNEL_REF" \
+            --linux-kernel-morello-purecap/use-ccache \
             --source-root /cheri
           df -h /
           ci/in-docker.sh ccache -s
@@ -103,6 +106,7 @@ jobs:
             --cheri-alliance-qemu/targets=morello-softmmu \
             --cheri-alliance-qemu/no-use-lto \
             --cheri-alliance-qemu/git-revision "$QEMU_REF" \
+            --cheri-alliance-qemu/use-ccache \
             --source-root /cheri
           ci/in-docker.sh ccache -s
       - name: Record versions
@@ -184,7 +188,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-purecap-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/*', '.github/workflows/cheri-dual-abi.yml') }}
+          key: ccache-purecap-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/**', '.github/workflows/cheri-dual-abi.yml') }}
           restore-keys: |
             ccache-purecap-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-
             ccache-purecap-${{ runner.os }}-
@@ -193,6 +197,8 @@ jobs:
           rm -rf cheribuild
           git clone https://github.com/CTSRD-CHERI/cheribuild.git
           git -C cheribuild checkout "$CHERIBUILD_REF"
+      - name: Apply local cheribuild ccache patch
+        run: git -C cheribuild apply "$PWD/ci/patches/cheribuild-ccache.patch"
       - name: Fetch musl and busybox sources (pinned revisions)
         run: |
           mkdir -p "$CHERI_ROOT"
@@ -217,7 +223,8 @@ jobs:
             --skip-update \
             --no-include-toolchain-dependencies \
             --skip-dependency-filter 'linux-kernel-morello-purecap' \
-            --morello-llvm-native/use-ccache \
+            --muslc-linux-morello-purecap/use-ccache \
+            --busybox-linux-morello-purecap/use-ccache \
             --source-root /cheri
       - name: Build purecap C++ runtimes
         run: ci/in-docker.sh ci/build-cxx-runtimes.sh
@@ -359,7 +366,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-aarch64-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/*', '.github/workflows/cheri-dual-abi.yml') }}
+          key: ccache-aarch64-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-${{ hashFiles('ci/**', '.github/workflows/cheri-dual-abi.yml') }}
           restore-keys: |
             ccache-aarch64-${{ runner.os }}-${{ env.CHERIBUILD_REF }}-
             ccache-aarch64-${{ runner.os }}-
