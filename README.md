@@ -13,8 +13,8 @@ Diagram source: [`docs/cheri-abi-setup.d2`](docs/cheri-abi-setup.d2) (rendered w
 
 The single active workflow is [`.github/workflows/cheri-dual-abi.yml`](.github/workflows/cheri-dual-abi.yml):
 
-1. **`base`** — builds Morello LLVM 17 (`morello-sdk`), the purecap Linux kernel, and CHERI Alliance QEMU (`qemu-system-morello`, `morello-softmmu` only) inside a Docker build image (`ci/Dockerfile`), then uploads a cached base toolchain artifact.
-2. **`purecap`** and **`aarch64`** — run in parallel after `base`. Each restores the base toolchain into its own clean directory, builds its own sysroot/rootfs with separate ccache directories, builds and QEMU-boots the shared smoke sources (`tests/cheri_smoke.c`, `tests/cheri_smoke.cpp`), packages a standalone `.tar.gz`, and **re-verifies that tarball from a clean-room extraction in QEMU** before publishing.
+1. **`base`** — builds Morello LLVM 17 (`morello-sdk`), the purecap Linux kernel, CHERI Alliance QEMU (`qemu-system-morello`, `morello-softmmu` only), and a capability-aware host `lldb`/`liblldb` from the same pinned LLVM tree inside a Docker build image (`ci/Dockerfile`), then uploads a cached base toolchain artifact.
+2. **`purecap`** and **`aarch64`** — run in parallel after `base`. Each restores the base toolchain into its own clean directory, builds its own sysroot/rootfs with separate ccache directories, builds and QEMU-boots the shared smoke sources (`tests/cheri_smoke.c`, `tests/cheri_smoke.cpp`), packages a standalone `.tar.gz`, and **re-verifies that tarball from a clean-room extraction in QEMU** before publishing. `purecap` additionally cross-builds `lldb-server` for purecap Linux and runs a remote LLDB smoke test (`tests/lldb-smoke.sh`) over QEMU user-mode networking.
 
 ### Ccache
 
@@ -106,8 +106,8 @@ tar -C cheri-root/output -xzf cheri-morello-toolchain-purecap-*.tar.gz
 # tar -C cheri-root/output -xzf cheri-morello-aarch64-toolchain-*.tar.gz
 ```
 
-- **Purecap tarball** contains `morello-sdk` (clang/clang++ 17, `llvm-readelf`, lld), `qemu-system-morello`, `share/qemu`, and the full purecap `cheri-alliance-sdk` including `linux/linux-morello-purecap` (kernel `boot/Image` and `boot/initramfs.cpio.gz`).
-- **Plain AArch64 tarball** contains `morello-sdk`, `qemu-system-morello`, `share/qemu`, `aarch64-resource-dir`, `linux-morello-aarch64` sysroot/rootfs, and the purecap `boot/Image` so it boots standalone without needing the purecap sysroot.
+- **Purecap tarball** contains `morello-sdk` (clang/clang++ 17, `lld`, `llvm-readelf`, capability-aware `lldb` + `liblldb`, and `lldb-tblgen`), `qemu-system-morello`, `share/qemu`, and the full purecap `cheri-alliance-sdk` including `linux/linux-morello-purecap` (kernel `boot/Image`, `boot/initramfs.cpio.gz`, and `usr/bin/lldb-server`).
+- **Plain AArch64 tarball** contains `morello-sdk` (including host `lldb` + `liblldb`), `qemu-system-morello`, `share/qemu`, `aarch64-resource-dir`, `linux-morello-aarch64` sysroot/rootfs, and the purecap `boot/Image` so it boots standalone without needing the purecap sysroot.
 
 ### Host prerequisites for QEMU smoke tests
 
@@ -117,6 +117,7 @@ tar -C cheri-root/output -xzf cheri-morello-toolchain-purecap-*.tar.gz
 - QEMU runtime shared libraries (Debian/Ubuntu package names; on Ubuntu 24.04 some carry a `t64` suffix):
   - `libpixman-1-0`, `libpng16-16` (`libpng16-16t64`), `libglib2.0-0` (`libglib2.0-0t64`)
   - `libzstd1`, `libnettle8` (`libnettle8t64`), `libgmp10`, `libhogweed6` (`libhogweed6t64`), `libbz2-1.0`, `zlib1g`
+- Host LLDB runtime shared libraries (for `test-lldb`): `libxml2`, `liblzma5`, `libicu*`, `libzstd1`, and `zlib1g` (or run inside the `cheri-build` container from `ci/Dockerfile`).
 
 Check with `ldd cheri-root/output/cheri-alliance-sdk/bin/qemu-system-morello`.
 
@@ -136,6 +137,27 @@ Expected markers in QEMU console output (`test` greps for these and fails if abs
 
 - Purecap: `CHERI_SMOKE_PASS` — `oob` is trapped by capability bounds, `segv` prints `SIGSEGV si_code=` and exits `139`.
 - Plain AArch64: `AARCH64_SMOKE_PASS` — `oob` prints `EXPECTED: OOB write not trapped ...` (undefined behavior without purecap bounds), `segv` prints `SIGSEGV si_code=` and exits `139`.
+
+### Remote debugging purecap userspace with LLDB
+
+The purecap tarball ships a capability-aware host `lldb` in
+`morello-sdk/bin/lldb` and a purecap guest stub in
+`cheri-alliance-sdk/linux/linux-morello-purecap/usr/bin/lldb-server`.
+`test-lldb` boots a purecap guest with `lldb-server`, forwards guest TCP port
+1234 to host `127.0.0.1:12345` via QEMU user-mode networking, and drives the
+host `lldb` batch client:
+
+```sh
+make -f tests/Makefile CHERI_ROOT="$PWD/cheri-root" test-lldb
+```
+
+Expected marker: `LLDB_SMOKE_PASS`. The test verifies a `main` breakpoint and
+reads the Morello capability registers `c0`, `pcc`, and `ddc`. To debug a
+guest binary manually, start `lldb-server gdbserver 0.0.0.0:1234 -- <program>`
+in the guest (with the same QEMU `hostfwd` port forward), then on the host run
+`morello-sdk/bin/lldb` and connect with `gdb-remote 127.0.0.1:<port>`. Use
+`settings set target.capability-format cap-format-lldb-verbose` to print full
+capability metadata.
 
 ### Run smoke tests inside the `ci/Dockerfile` container (no host library setup)
 

@@ -39,6 +39,9 @@ QEMU_DATA_DIR := $(firstword $(wildcard $(dir $(QEMU))../share/qemu) $(wildcard 
 CC          := $(SDK_BIN)/clang
 CXX         := $(SDK_BIN)/clang++
 READELF     := $(SDK_BIN)/llvm-readelf
+LLDB        ?= $(SDK_BIN)/lldb
+LLDB_SERVER ?= $(PURECAP_SYSROOT)/usr/bin/lldb-server
+LLDB_HOST_PORT ?= 12345
 
 C_INC       := -nostdinc \
                -isystem $(SDK_BIN)/../lib/clang/17/include \
@@ -64,10 +67,15 @@ OVERLAY_DIR := $(BUILD_DIR)/rootfs_overlay
 OVERLAY_CPI := $(BUILD_DIR)/overlay.cpio.gz
 TEST_INITRD := $(BUILD_DIR)/test-initramfs.cpio.gz
 QEMU_LOG    := $(BUILD_DIR)/qemu.log
+LLDB_OVERLAY_DIR := $(BUILD_DIR)/lldb_overlay
+LLDB_OVERLAY_CPI := $(BUILD_DIR)/lldb-overlay.cpio.gz
+LLDB_INITRD := $(BUILD_DIR)/lldb-initramfs.cpio.gz
+LLDB_QEMU_LOG := $(BUILD_DIR)/lldb-qemu.log
+LLDB_CLIENT_LOG := $(BUILD_DIR)/lldb-client.log
 
 TARGETS     := $(BUILD_DIR)/smoke_c $(BUILD_DIR)/smoke_cxx
 
-.PHONY: all clean verify rootfs test
+.PHONY: all clean verify rootfs test lldb-rootfs test-lldb
 
 all: $(TARGETS)
 
@@ -276,6 +284,42 @@ test: rootfs
 		-append "console=ttyAMA0 rdinit=/init hash_pointers=always panic=-1" | tee $(QEMU_LOG)
 	@grep -q "$(PASS_MARKER)" $(QEMU_LOG)
 	@echo "=== All $(ABI) smoke tests passed ==="
+
+lldb-rootfs: all $(lastword $(MAKEFILE_LIST))
+	@if [ "$(ABI)" != "purecap" ]; then \
+		echo "Error: lldb-rootfs is only supported for ABI=purecap" >&2; exit 1; \
+	fi
+	@if [ ! -x "$(LLDB_SERVER)" ]; then \
+		echo "Error: lldb-server not found at $(LLDB_SERVER)" >&2; exit 1; \
+	fi
+	@rm -rf $(LLDB_OVERLAY_DIR)
+	@mkdir -p $(LLDB_OVERLAY_DIR)/usr/bin $(LLDB_OVERLAY_DIR)/lib
+	cp $(BUILD_DIR)/smoke_c $(LLDB_OVERLAY_DIR)/usr/bin/smoke_c
+	cp $(LLDB_SERVER) $(LLDB_OVERLAY_DIR)/usr/bin/lldb-server
+	chmod +x $(LLDB_OVERLAY_DIR)/usr/bin/smoke_c $(LLDB_OVERLAY_DIR)/usr/bin/lldb-server
+	cp -a $(SYSROOT)/lib/ld-musl-*.so* $(LLDB_OVERLAY_DIR)/lib/
+	cp -a $(SYSROOT)/lib/libc.so* $(LLDB_OVERLAY_DIR)/lib/
+	cp -a $(SYSROOT)/usr/lib/libc.so* $(LLDB_OVERLAY_DIR)/lib/ 2>/dev/null || true
+	cp -a $(SYSROOT)/usr/lib/libc++.so* $(LLDB_OVERLAY_DIR)/lib/
+	cp -a $(SYSROOT)/usr/lib/libc++abi.so* $(LLDB_OVERLAY_DIR)/lib/
+	cp -a $(SYSROOT)/usr/lib/libunwind.so* $(LLDB_OVERLAY_DIR)/lib/
+	cp $(SRC_DIR)/lldb-init.sh $(LLDB_OVERLAY_DIR)/init
+	chmod +x $(LLDB_OVERLAY_DIR)/init
+	(cd $(LLDB_OVERLAY_DIR) && find . -print0 | cpio --null -o --format=newc --owner=0:0 | gzip -9 > $(abspath $(LLDB_OVERLAY_CPI)))
+	cat $(BASE_INITRD) $(LLDB_OVERLAY_CPI) > $(LLDB_INITRD)
+
+test-lldb: lldb-rootfs
+	@if [ ! -x "$(LLDB)" ]; then \
+		echo "Error: lldb not found at $(LLDB)" >&2; exit 1; \
+	fi
+	@if [ -z "$(QEMU)" ]; then \
+		echo "Error: qemu-system-morello not found. Run with: make -f $(lastword $(MAKEFILE_LIST)) test-lldb QEMU=/path/to/qemu-system-morello"; \
+		exit 1; \
+	fi
+	@echo "=== Running purecap remote LLDB smoke test ==="
+	$(SRC_DIR)/lldb-smoke.sh "$(QEMU)" "$(QEMU_DATA_DIR)" "$(KERNEL)" "$(LLDB_INITRD)" \
+		"$(LLDB)" "$(BUILD_DIR)/smoke_c" "$(LLDB_HOST_PORT)" "$(QEMU_TIMEOUT)" \
+		"$(LLDB_QEMU_LOG)" "$(LLDB_CLIENT_LOG)"
 
 clean:
 	rm -rf $(BUILD_DIR)

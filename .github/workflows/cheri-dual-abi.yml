@@ -111,6 +111,11 @@ jobs:
             --cheri-alliance-qemu/use-ccache \
             --source-root /cheri
           ci/in-docker.sh ccache -s
+      - name: Build host LLDB (Morello LLVM)
+        run: |
+          ci/in-docker.sh ci/build-host-lldb.sh
+          df -h /
+          ci/in-docker.sh ccache -s
       - name: Record versions
         run: |
           {
@@ -239,6 +244,19 @@ jobs:
             --source-root /cheri
       - name: Build purecap C++ runtimes
         run: ci/in-docker.sh ci/build-cxx-runtimes.sh
+      - name: Fetch pinned Morello LLVM sources for lldb-server
+        run: |
+          rm -rf "$CHERI_ROOT/morello-llvm-project"
+          git init -q "$CHERI_ROOT/morello-llvm-project"
+          git -C "$CHERI_ROOT/morello-llvm-project" remote add origin https://git.morello-project.org/morello/llvm-project.git
+          git -C "$CHERI_ROOT/morello-llvm-project" fetch --depth 1 origin "$LLVM_REF"
+          git -C "$CHERI_ROOT/morello-llvm-project" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$CHERI_ROOT/morello-llvm-project" rev-parse HEAD)" = "$LLVM_REF"
+      - name: Build purecap lldb-server
+        run: |
+          ci/in-docker.sh ci/build-purecap-lldb-server.sh
+          df -h /
+          ci/in-docker.sh ccache -s
       - name: Record versions
         run: |
           {
@@ -302,14 +320,14 @@ jobs:
           ci/check-symlinks.sh "$REL_ROOT/output"
           CHERI_ROOT="$REL_ROOT" ci/in-docker.sh make -f tests/Makefile \
             BUILD_DIR=build_verify_purecap CHERI_ROOT=/cheri \
-            clean all verify test
+            clean all verify test test-lldb
       - name: Publish release asset
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES=$(cat <<'EOF'
-          Purecap Morello toolchain (musl + libc++) built with Morello LLVM 17. QEMU smoke-tested on the shared Morello purecap kernel, and this exact tarball was re-verified from a clean-room extraction before publishing.
+          Purecap Morello toolchain (musl + libc++) built with Morello LLVM 17, including a capability-aware host `lldb`/`liblldb` in `morello-sdk` and a purecap `lldb-server` in the guest sysroot/initramfs for remote LLDB debugging of purecap userspace. QEMU smoke-tested (including the remote LLDB test) on the shared Morello purecap kernel, and this exact tarball was re-verified from a clean-room extraction before publishing.
 
           ### Verify checksum
           ```sh
@@ -329,6 +347,7 @@ jobs:
           make -f tests/Makefile CHERI_ROOT="$PWD/cheri-root" clean all verify test
           ```
           Expected: `CHERI_SMOKE_PASS` (`oob` traps on capability bounds; `segv` prints `SIGSEGV si_code=` and exits 139).
+          Remote LLDB smoke test: `make -f tests/Makefile CHERI_ROOT="$PWD/cheri-root" test-lldb` (expected `LLDB_SMOKE_PASS`; uses host `morello-sdk/bin/lldb` and guest `lldb-server` over QEMU user networking).
 
           Loader symlinks are relative to their sysroot (`ld-musl-*.so* -> libc.so`).
           Exact source revisions are recorded in the attached `versions.txt` (machine-readable `manifest.json` is also attached).
@@ -506,7 +525,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES=$(cat <<'EOF'
-          Plain AArch64 (no CHERI capabilities) sysroot/rootfs built with the same Morello LLVM 17 and QEMU smoke-tested on the shared purecap Morello kernel (`CONFIG_COMPAT64=y`). Includes `morello-sdk`, `qemu-system-morello`, `share/qemu`, the purecap `boot/Image`, and `aarch64-resource-dir`, and this exact tarball was re-verified from a clean-room extraction before publishing.
+          Plain AArch64 (no CHERI capabilities) sysroot/rootfs built with the same Morello LLVM 17 and QEMU smoke-tested on the shared purecap Morello kernel (`CONFIG_COMPAT64=y`). Includes `morello-sdk` (with host `lldb`/`liblldb`), `qemu-system-morello`, `share/qemu`, the purecap `boot/Image`, and `aarch64-resource-dir`, and this exact tarball was re-verified from a clean-room extraction before publishing.
 
           ### Verify checksum
           ```sh

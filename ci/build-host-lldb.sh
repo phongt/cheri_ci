@@ -1,0 +1,73 @@
+#!/bin/bash
+# Build a capability-aware host LLDB (x86_64) from the pinned Morello LLVM
+# source tree against the already-installed morello-sdk, and install the lldb
+# driver, liblldb and lldb-tblgen into morello-sdk.  No LLVM/Clang rebuild is
+# needed: the SDK ships the installed static libraries and CMake package configs.
+set -euo pipefail
+. "$(dirname "$0")/env.sh"
+
+MORELLO_SDK="$CHERI_ROOT/output/morello-sdk"
+LLDB_SRC="$CHERI_ROOT/morello-llvm-project/lldb"
+LLDB_BUILD="${LLDB_BUILD_DIR:-$CHERI_ROOT/build/host-lldb-build}"
+JOBS="${JOBS:-$(nproc)}"
+
+if [ ! -f "$LLDB_SRC/CMakeLists.txt" ]; then
+  echo "Missing Morello LLDB source at $LLDB_SRC" >&2
+  exit 1
+fi
+if [ ! -f "$MORELLO_SDK/lib/cmake/llvm/LLVMConfig.cmake" ] || \
+   [ ! -f "$MORELLO_SDK/lib/cmake/clang/ClangConfig.cmake" ]; then
+  echo "Missing installed LLVM/Clang CMake configs in $MORELLO_SDK" >&2
+  exit 1
+fi
+if ! command -v clang >/dev/null 2>&1 || ! command -v clang++ >/dev/null 2>&1; then
+  echo "Host clang/clang++ not found in PATH" >&2
+  exit 1
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "Host python3 not found in PATH" >&2
+  exit 1
+fi
+
+CCACHE_ARGS=()
+if command -v ccache >/dev/null 2>&1; then
+  CCACHE_ARGS=(
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache
+    -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+  )
+fi
+
+rm -rf "$LLDB_BUILD"
+cmake -G Ninja -S "$LLDB_SRC" -B "$LLDB_BUILD" \
+  "${CCACHE_ARGS[@]}" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=clang \
+  -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_INSTALL_PREFIX="$MORELLO_SDK" \
+  -DLLVM_DIR="$MORELLO_SDK/lib/cmake/llvm" \
+  -DClang_DIR="$MORELLO_SDK/lib/cmake/clang" \
+  -DPython3_EXECUTABLE="$(command -v python3)" \
+  -DLLVM_ENABLE_ASSERTIONS=ON \
+  -DLLDB_INCLUDE_TESTS=OFF \
+  -DLLDB_ENABLE_PYTHON=OFF \
+  -DLLDB_ENABLE_LUA=OFF \
+  -DLLDB_ENABLE_LIBEDIT=OFF \
+  -DLLDB_ENABLE_CURSES=OFF \
+  -DLLDB_ENABLE_LIBXML2=ON
+
+ninja -C "$LLDB_BUILD" -j"$JOBS" lldb lldb-tblgen
+ninja -C "$LLDB_BUILD" install-lldb install-liblldb
+
+# The cross-built guest lldb-server uses the host lldb-tblgen instead of
+# configuring a nested NATIVE LLVM build.
+install -m 0755 "$LLDB_BUILD/bin/lldb-tblgen" "$MORELLO_SDK/bin/lldb-tblgen"
+
+if [ ! -x "$MORELLO_SDK/bin/lldb" ] || [ ! -x "$MORELLO_SDK/bin/lldb-tblgen" ]; then
+  echo "Host lldb/lldb-tblgen was not installed into $MORELLO_SDK/bin" >&2
+  exit 1
+fi
+if [ ! -e "$MORELLO_SDK/lib/liblldb.so.17git" ] && [ ! -e "$MORELLO_SDK/lib/liblldb.so.17.0.0git" ]; then
+  echo "Host liblldb was not installed into $MORELLO_SDK/lib" >&2
+  exit 1
+fi
+"$MORELLO_SDK/bin/lldb" --version
