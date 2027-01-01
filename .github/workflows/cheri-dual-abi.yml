@@ -244,6 +244,8 @@ jobs:
             --source-root /cheri
       - name: Build purecap C++ runtimes
         run: ci/in-docker.sh ci/build-cxx-runtimes.sh
+      - name: Build plain AArch64 sysroot for compat lldb-server
+        run: ci/in-docker.sh ci/build-aarch64-sysroot.sh
       - name: Fetch pinned Morello LLVM sources for lldb-server
         run: |
           rm -rf "$CHERI_ROOT/morello-llvm-project"
@@ -252,9 +254,11 @@ jobs:
           git -C "$CHERI_ROOT/morello-llvm-project" fetch --depth 1 origin "$LLVM_REF"
           git -C "$CHERI_ROOT/morello-llvm-project" checkout -q --detach FETCH_HEAD
           test "$(git -C "$CHERI_ROOT/morello-llvm-project" rev-parse HEAD)" = "$LLVM_REF"
-      - name: Build purecap lldb-server
+      - name: Build static AArch64 lldb-server for purecap guest
         run: |
           ci/in-docker.sh ci/build-purecap-lldb-server.sh
+          rm -rf "$CHERI_ROOT/output/cheri-alliance-sdk/linux/linux-morello-aarch64" \
+                 "$CHERI_ROOT/output/cheri-alliance-sdk/linux/aarch64-resource-dir"
           df -h /
           ci/in-docker.sh ccache -s
       - name: Record versions
@@ -327,7 +331,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES=$(cat <<'EOF'
-          Purecap Morello toolchain (musl + libc++) built with Morello LLVM 17, including a capability-aware host `lldb`/`liblldb` in `morello-sdk` and a purecap `lldb-server` in the guest sysroot/initramfs for remote LLDB debugging of purecap userspace. QEMU smoke-tested (including the remote LLDB test) on the shared Morello purecap kernel, and this exact tarball was re-verified from a clean-room extraction before publishing.
+          Purecap Morello toolchain (musl + libc++) built with Morello LLVM 17, including a capability-aware host `lldb`/`liblldb` in `morello-sdk` and a static AArch64 `lldb-server` in the guest sysroot/initramfs for remote LLDB debugging of purecap userspace. QEMU smoke-tested (including the remote LLDB test) on the shared Morello purecap kernel, and this exact tarball was re-verified from a clean-room extraction before publishing.
 
           ### Verify checksum
           ```sh

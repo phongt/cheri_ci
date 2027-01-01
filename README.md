@@ -14,7 +14,7 @@ Diagram source: [`docs/cheri-abi-setup.d2`](docs/cheri-abi-setup.d2) (rendered w
 The single active workflow is [`.github/workflows/cheri-dual-abi.yml`](.github/workflows/cheri-dual-abi.yml):
 
 1. **`base`** — builds Morello LLVM 17 (`morello-sdk`), the purecap Linux kernel, CHERI Alliance QEMU (`qemu-system-morello`, `morello-softmmu` only), and a capability-aware host `lldb`/`liblldb` from the same pinned LLVM tree inside a Docker build image (`ci/Dockerfile`), then uploads a cached base toolchain artifact.
-2. **`purecap`** and **`aarch64`** — run in parallel after `base`. Each restores the base toolchain into its own clean directory, builds its own sysroot/rootfs with separate ccache directories, builds and QEMU-boots the shared smoke sources (`tests/cheri_smoke.c`, `tests/cheri_smoke.cpp`), packages a standalone `.tar.gz`, and **re-verifies that tarball from a clean-room extraction in QEMU** before publishing. `purecap` additionally cross-builds `lldb-server` for purecap Linux and runs a remote LLDB smoke test (`tests/lldb-smoke.sh`) over QEMU user-mode networking.
+2. **`purecap`** and **`aarch64`** — run in parallel after `base`. Each restores the base toolchain into its own clean directory, builds its own sysroot/rootfs with separate ccache directories, builds and QEMU-boots the shared smoke sources (`tests/cheri_smoke.c`, `tests/cheri_smoke.cpp`), packages a standalone `.tar.gz`, and **re-verifies that tarball from a clean-room extraction in QEMU** before publishing. `purecap` additionally builds a static plain AArch64 `lldb-server` (run by the purecap kernel via `CONFIG_COMPAT64=y` to trace purecap processes) and runs a remote LLDB smoke test (`tests/lldb-smoke.sh`) over QEMU user-mode networking.
 
 ### Ccache
 
@@ -141,8 +141,8 @@ Expected markers in QEMU console output (`test` greps for these and fails if abs
 ### Remote debugging purecap userspace with LLDB
 
 The purecap tarball ships a capability-aware host `lldb` in
-`morello-sdk/bin/lldb` and a purecap guest stub in
-`cheri-alliance-sdk/linux/linux-morello-purecap/usr/bin/lldb-server`.
+`morello-sdk/bin/lldb` and a static plain AArch64 guest stub in
+`cheri-alliance-sdk/linux/linux-morello-purecap/usr/bin/lldb-server`. The stub runs under the purecap kernel (`CONFIG_COMPAT64=y`) and uses the kernel ptrace interface to debug purecap userspace processes.
 `test-lldb` boots a purecap guest with `lldb-server`, forwards guest TCP port
 1234 to host `127.0.0.1:12345` via QEMU user-mode networking, and drives the
 host `lldb` batch client:
