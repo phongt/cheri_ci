@@ -32,6 +32,17 @@ if [ ! -x "$SDK/llvm-tblgen" ] || [ ! -x "$SDK/clang-tblgen" ] || [ ! -x "$SDK/l
   exit 1
 fi
 
+# Mark processes traced by this purecap-guest lldb-server as Morello purecap so
+# NativeProcessELF parses 128-bit pointers in the target's r_debug/link_map.
+LLDB_PATCH="$SCRIPT_DIR/patches/lldb-server-purecap-arch.patch"
+if [ -d "$SRC/.git" ]; then
+  if ! git -C "$SRC" apply --reverse --check "$LLDB_PATCH" >/dev/null 2>&1; then
+    git -C "$SRC" apply "$LLDB_PATCH"
+  fi
+elif ! grep -q "eAArch64_cheri_purecap" "$SRC/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp"; then
+  patch -d "$SRC" -p1 < "$LLDB_PATCH"
+fi
+
 CCACHE_ARGS=()
 if command -v ccache >/dev/null 2>&1; then
   CCACHE_ARGS=(

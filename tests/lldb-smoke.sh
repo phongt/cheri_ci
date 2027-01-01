@@ -71,9 +71,9 @@ if ! grep -q "LLDB_SERVER_READY" "$QEMU_LOG" 2>/dev/null; then
   [ -f "$QEMU_LOG" ] && cat "$QEMU_LOG" >&2
   exit 1
 fi
-sleep 1
+sleep 2
 
-"$LLDB" --batch \
+timeout 90 "$LLDB" --batch \
   -o "settings set target.capability-format cap-format-lldb-verbose" \
   -o "target create $BINARY" \
   -o "target modules search-paths add /usr/bin $(dirname "$BINARY")" \
@@ -91,11 +91,11 @@ if ! grep -q "stop reason = breakpoint" "$CLIENT_LOG"; then
   cat "$QEMU_LOG" >&2 || true
   exit 1
 fi
-if ! grep -q "pcc" "$CLIENT_LOG"; then
+if ! grep -qE '^[[:space:]]*pcc =' "$CLIENT_LOG"; then
   echo "LLDB did not report the pcc capability register" >&2
   exit 1
 fi
-if ! grep -q "c0" "$CLIENT_LOG"; then
+if ! grep -qE '^[[:space:]]*c0 =' "$CLIENT_LOG"; then
   echo "LLDB did not report the c0 capability register" >&2
   exit 1
 fi

@@ -1,0 +1,22 @@
+diff --git a/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp b/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp
+index 2de22e5139b2..a2754e7c5ee1 100644
+--- a/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp
++++ b/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp
+@@ -103,8 +103,16 @@ NativeRegisterContextLinux::CreateHostNativeRegisterContextLinux(
+ 
+ llvm::Expected<ArchSpec>
+ NativeRegisterContextLinux::DetermineArchitecture(lldb::tid_t tid) {
+-  return DetermineArchitectureViaGPR(
++  auto arch = DetermineArchitectureViaGPR(
+       tid, RegisterInfoPOSIX_arm64::GetGPRSizeStatic());
++  if (!arch)
++    return arch.takeError();
++  // This lldb-server is built specifically for the Morello purecap guest;
++  // report the pure-capability ABI so NativeProcessELF parses 128-bit
++  // pointers in the target's r_debug/link_map correctly.
++  if (arch->GetTriple().isAArch64())
++    arch->SetFlags(ArchSpec::eAArch64_cheri_purecap);
++  return arch;
+ }
+ 
+ NativeRegisterContextLinux_arm64::NativeRegisterContextLinux_arm64(
