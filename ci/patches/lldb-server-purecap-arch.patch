@@ -1,0 +1,172 @@
+diff --git a/lldb/include/lldb/Host/linux/Ptrace.h b/lldb/include/lldb/Host/linux/Ptrace.h
+index cfe82e7..b930dbc 100644
+--- a/lldb/include/lldb/Host/linux/Ptrace.h
++++ b/lldb/include/lldb/Host/linux/Ptrace.h
+@@ -66,8 +66,12 @@ typedef int __ptrace_request;
+ // Kernel definitions for capability views.
+ 
+ #ifndef NT_ARM_MORELLO
+-#define NT_ARM_MORELLO 0x410
++#define NT_ARM_MORELLO 0x411
++#endif
+ 
++// asm/ptrace.h in newer Morello kernels already defines user_morello_state;
++// only provide the fallback definition when it has not been included.
++#ifndef MORELLO_PT_TAG_MAP_REG_BIT
+ #define MORELLO_PT_TAG_MAP_REG_BIT(reg)                                        \
+   (offsetof(struct user_morello_state, reg) / sizeof(__uint128_t))
+ #define MORELLO_PT_TAG_MAP_REG_MASK(reg) _BITUL(MORELLO_PT_TAG_MAP_REG_BIT(reg))
+@@ -96,7 +100,7 @@ struct user_morello_state {
+   __u64 cctlr;
+ };
+ 
+-#endif // NT_ARM_MORELLO
++#endif // MORELLO_PT_TAG_MAP_REG_BIT
+ 
+ #ifndef PTRACE_PEEKCAP
+ #define PTRACE_PEEKCAP 12
+diff --git a/lldb/source/Plugins/Process/Linux/NativeProcessLinux.cpp b/lldb/source/Plugins/Process/Linux/NativeProcessLinux.cpp
+index bc7fbea..560e793 100644
+--- a/lldb/source/Plugins/Process/Linux/NativeProcessLinux.cpp
++++ b/lldb/source/Plugins/Process/Linux/NativeProcessLinux.cpp
+@@ -2007,7 +2007,8 @@ Status NativeProcessLinux::PtraceWrapper(int req, lldb::pid_t pid, void *addr,
+   errno = 0;
+   if (req == PTRACE_GETREGSET || req == PTRACE_SETREGSET)
+     ret = ptrace(static_cast<__ptrace_request>(req), static_cast<::pid_t>(pid),
+-                 *(unsigned int *)addr, data);
++                 reinterpret_cast<void *>(static_cast<uintptr_t>(*(unsigned int *)addr)),
++                 data);
+   else
+     ret = ptrace(static_cast<__ptrace_request>(req), static_cast<::pid_t>(pid),
+                  addr, data);
+diff --git a/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp b/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp
+index 2de22e5..ece29d8 100644
+--- a/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp
++++ b/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp
+@@ -33,7 +33,11 @@
+ #include <sys/uio.h>
+ // NT_PRSTATUS and NT_FPREGSET definition
+ #include <elf.h>
++#include <fcntl.h>
+ #include <optional>
++#include <stdio.h>
++#include <string.h>
++#include <unistd.h>
+ 
+ #ifndef NT_ARM_SVE
+ #define NT_ARM_SVE 0x405 /* ARM Scalable Vector Extension */
+@@ -101,10 +105,44 @@ NativeRegisterContextLinux::CreateHostNativeRegisterContextLinux(
+   }
+ }
+ 
++#ifndef EM_AARCH64
++#define EM_AARCH64 183
++#endif
++
++#ifndef EF_AARCH64_CHERI_PURECAP
++#define EF_AARCH64_CHERI_PURECAP 0x00010000
++#endif
++
++static bool IsMorelloPureCapProcess(lldb::tid_t tid) {
++  char proc_exe[64];
++  ::snprintf(proc_exe, sizeof(proc_exe), "/proc/%llu/exe",
++             static_cast<unsigned long long>(tid));
++  int fd = ::open(proc_exe, O_RDONLY);
++  if (fd < 0)
++    return false;
++  Elf64_Ehdr ehdr;
++  ssize_t bytes_read = ::read(fd, &ehdr, sizeof(ehdr));
++  ::close(fd);
++  if (bytes_read != static_cast<ssize_t>(sizeof(ehdr)))
++    return false;
++  if (::memcmp(ehdr.e_ident, ELFMAG, SELFMAG) != 0 ||
++      ehdr.e_ident[EI_CLASS] != ELFCLASS64 || ehdr.e_machine != EM_AARCH64)
++    return false;
++  return (ehdr.e_flags & EF_AARCH64_CHERI_PURECAP) != 0;
++}
++
+ llvm::Expected<ArchSpec>
+ NativeRegisterContextLinux::DetermineArchitecture(lldb::tid_t tid) {
+-  return DetermineArchitectureViaGPR(
++  auto arch = DetermineArchitectureViaGPR(
+       tid, RegisterInfoPOSIX_arm64::GetGPRSizeStatic());
++  if (!arch)
++    return arch.takeError();
++  // Distinguish purecap from plain AArch64 target executables so the same
++  // lldb-server binary can debug both: purecap targets need 128-bit pointer
++  // parsing for r_debug/link_map and purecap auxv entries.
++  if (arch->GetTriple().isAArch64() && IsMorelloPureCapProcess(tid))
++    arch->SetFlags(ArchSpec::eAArch64_cheri_purecap);
++  return arch;
+ }
+ 
+ NativeRegisterContextLinux_arm64::NativeRegisterContextLinux_arm64(
+diff --git a/lldb/source/Plugins/Process/POSIX/NativeProcessELF.cpp b/lldb/source/Plugins/Process/POSIX/NativeProcessELF.cpp
+index bfd024c..5bb8dbf 100644
+--- a/lldb/source/Plugins/Process/POSIX/NativeProcessELF.cpp
++++ b/lldb/source/Plugins/Process/POSIX/NativeProcessELF.cpp
+@@ -20,9 +20,21 @@ NativeProcessELF::GetAuxValue(enum AuxVector::EntryType type) {
+     auto buffer_or_error = GetAuxvData();
+     if (!buffer_or_error)
+       return std::nullopt;
+-    DataExtractor auxv_data(buffer_or_error.get()->getBufferStart(),
+-                            buffer_or_error.get()->getBufferSize(),
+-                            GetByteOrder(), GetAddressByteSize());
++    llvm::StringRef raw = buffer_or_error.get()->getBuffer();
++    std::string normalized;
++    if (GetArchitecture().IsAArch64MorelloPureCapABI()) {
++      // Morello purecap /proc/<pid>/auxv uses 16-byte capability stack items
++      // for both type and value; expose the low 64-bit values as normal ELF64
++      // auxv pairs for AuxVector.
++      normalized.reserve(raw.size() / 2);
++      for (size_t i = 0; i + 32 <= raw.size(); i += 32) {
++        normalized.append(raw.data() + i, 8);
++        normalized.append(raw.data() + i + 16, 8);
++      }
++      raw = normalized;
++    }
++    DataExtractor auxv_data(raw.data(), raw.size(), GetByteOrder(),
++                            GetAddressByteSize());
+     m_aux_vector = std::make_unique<AuxVector>(auxv_data);
+   }
+ 
+diff --git a/lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationServerLLGS.cpp b/lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationServerLLGS.cpp
+index a831244..ff4eda8 100644
+--- a/lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationServerLLGS.cpp
++++ b/lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationServerLLGS.cpp
+@@ -3186,6 +3186,19 @@ GDBRemoteCommunicationServerLLGS::ReadXferObject(llvm::StringRef object,
+     auto buffer_or_error = m_current_process->GetAuxvData();
+     if (!buffer_or_error)
+       return llvm::errorCodeToError(buffer_or_error.getError());
++    if (m_current_process->GetArchitecture().IsAArch64MorelloPureCapABI()) {
++      // Morello purecap /proc/<pid>/auxv uses 16-byte capability stack items
++      // for both type and value; normalize to standard 64-bit auxv pairs for
++      // the remote client.
++      llvm::StringRef raw = (*buffer_or_error)->getBuffer();
++      std::string normalized;
++      normalized.reserve(raw.size() / 2);
++      for (size_t i = 0; i + 32 <= raw.size(); i += 32) {
++        normalized.append(raw.data() + i, 8);
++        normalized.append(raw.data() + i + 16, 8);
++      }
++      return llvm::MemoryBuffer::getMemBufferCopy(normalized, "auxv");
++    }
+     return std::move(*buffer_or_error);
+   }
+ 
+diff --git a/llvm/lib/TargetParser/Host.cpp b/llvm/lib/TargetParser/Host.cpp
+index 518c859..ea31bfc 100644
+--- a/llvm/lib/TargetParser/Host.cpp
++++ b/llvm/lib/TargetParser/Host.cpp
+@@ -1917,7 +1917,10 @@ static Triple withHostArch(Triple T) {
+ #endif
+ 
+ std::string sys::getProcessTriple() {
+-  std::string TargetTripleString = updateTripleOSVersion(LLVM_HOST_TRIPLE);
++  // Cross-compiled lldb-server runs on the target Linux guest, so report the
++  // target default triple rather than the build host triple when the build
++  // explicitly sets a target default triple.
++  std::string TargetTripleString = updateTripleOSVersion(LLVM_DEFAULT_TARGET_TRIPLE);
+   Triple PT(Triple::normalize(TargetTripleString));
+ 
+ #if __APPLE__

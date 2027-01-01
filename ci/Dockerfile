@@ -6,5 +6,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   autoconf automake libtool pkg-config bison flex texinfo time bc tzdata \
   libglib2.0-dev libpixman-1-dev libarchive-dev libarchive-tools libbz2-dev \
   libattr1-dev libcap-ng-dev libexpat1-dev libgmp-dev libssl-dev \
+  libxml2-dev liblzma-dev libzstd-dev zlib1g-dev \
   device-tree-compiler samba mercurial rsync cpio \
   && rm -rf /var/lib/apt/lists/*
