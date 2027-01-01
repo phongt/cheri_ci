@@ -111,6 +111,10 @@ jobs:
             --cheri-alliance-qemu/use-ccache \
             --source-root /cheri
           ci/in-docker.sh ccache -s
+      - name: Build Morello LLVM/Clang libraries for host LLDB
+        run: |
+          ci/in-docker.sh cmake --build /cheri/build/morello-llvm-project-build \
+            --target llvm-libraries clang-libraries -- -j4
       - name: Build host LLDB (Morello LLVM)
         run: |
           ci/in-docker.sh ci/build-host-lldb.sh
