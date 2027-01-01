@@ -1,3 +1,30 @@
+diff --git a/lldb/include/lldb/Host/linux/Ptrace.h b/lldb/include/lldb/Host/linux/Ptrace.h
+index cfe82e7e5ba5..b930dbc8637f 100644
+--- a/lldb/include/lldb/Host/linux/Ptrace.h
++++ b/lldb/include/lldb/Host/linux/Ptrace.h
+@@ -66,8 +66,12 @@ typedef int __ptrace_request;
+ // Kernel definitions for capability views.
+ 
+ #ifndef NT_ARM_MORELLO
+-#define NT_ARM_MORELLO 0x410
++#define NT_ARM_MORELLO 0x411
++#endif
+ 
++// asm/ptrace.h in newer Morello kernels already defines user_morello_state;
++// only provide the fallback definition when it has not been included.
++#ifndef MORELLO_PT_TAG_MAP_REG_BIT
+ #define MORELLO_PT_TAG_MAP_REG_BIT(reg)                                        \
+   (offsetof(struct user_morello_state, reg) / sizeof(__uint128_t))
+ #define MORELLO_PT_TAG_MAP_REG_MASK(reg) _BITUL(MORELLO_PT_TAG_MAP_REG_BIT(reg))
+@@ -96,7 +100,7 @@ struct user_morello_state {
+   __u64 cctlr;
+ };
+ 
+-#endif // NT_ARM_MORELLO
++#endif // MORELLO_PT_TAG_MAP_REG_BIT
+ 
+ #ifndef PTRACE_PEEKCAP
+ #define PTRACE_PEEKCAP 12
 diff --git a/lldb/source/Plugins/Process/Linux/NativeProcessLinux.cpp b/lldb/source/Plugins/Process/Linux/NativeProcessLinux.cpp
 index bc7fbead8f47..560e793a8b5a 100644
 --- a/lldb/source/Plugins/Process/Linux/NativeProcessLinux.cpp
