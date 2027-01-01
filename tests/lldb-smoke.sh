@@ -96,6 +96,7 @@ timeout 90 "$LLDB" --batch \
   -o "gdb-remote 127.0.0.1:$HOST_PORT" \
   -o "breakpoint set --name main" \
   -o "continue" \
+  -o "frame info" \
   -o "register read $REGISTER_ARGS" \
   -o "thread backtrace" \
   -o "process kill" >"$CLIENT_LOG" 2>&1 || true
@@ -105,6 +106,10 @@ if ! grep -q "stop reason = breakpoint" "$CLIENT_LOG"; then
   echo "LLDB did not stop at the main breakpoint" >&2
   echo "--- QEMU serial log ---" >&2
   cat "$QEMU_LOG" >&2 || true
+  exit 1
+fi
+if ! grep -qE 'cheri_smoke\.c:[0-9]+' "$CLIENT_LOG"; then
+  echo "LLDB did not load DWARF source/line info (expected -g test binaries)" >&2
   exit 1
 fi
 if [ "$ABI" = "purecap" ]; then

@@ -52,8 +52,8 @@ CXX_INC     := -nostdinc++ \
                -isystem $(SYSROOT)/usr/include/c++/v1 \
                $(C_INC)
 
-CFLAGS      := $(ARCH_FLAGS) $(C_INC) -std=c11 -O2 -Wall -Wextra
-CXXFLAGS    := $(ARCH_FLAGS) $(CXX_INC) -std=c++17 -O2 -Wall -Wextra
+CFLAGS      := $(ARCH_FLAGS) $(C_INC) -std=c11 -O2 -g -Wall -Wextra
+CXXFLAGS    := $(ARCH_FLAGS) $(CXX_INC) -std=c++17 -O2 -g -Wall -Wextra
 
 LDFLAGS     := $(ARCH_FLAGS) -fuse-ld=lld -nodefaultlibs \
                -L$(SYSROOT)/lib \

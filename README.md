@@ -150,7 +150,9 @@ userspace (including Morello capability registers for purecap targets).
 
 `test-lldb` boots a guest with `lldb-server`, forwards guest TCP port 1234 to
 host `127.0.0.1:12345` via QEMU user-mode networking, and drives the host
-`lldb` batch client:
+`lldb` batch client. The smoke binaries are compiled with `-g`, and the test
+checks both symbol resolution and DWARF source-line information alongside the
+architecture registers:
 
 ```sh
 # Purecap
