@@ -17,6 +17,7 @@ if [ ! -f "$LLDB_SRC/CMakeLists.txt" ]; then
 fi
 LLVM_CMAKE_DIR="${LLDB_LLVM_CMAKE_DIR:-$MORELLO_SDK/lib/cmake/llvm}"
 CLANG_CMAKE_DIR="${LLDB_CLANG_CMAKE_DIR:-$MORELLO_SDK/lib/cmake/clang}"
+LLVM_BUILD_DIR=""
 if [ ! -f "$LLVM_CMAKE_DIR/LLVMConfig.cmake" ] || \
    [ ! -f "$CLANG_CMAKE_DIR/ClangConfig.cmake" ]; then
   # A minimal Morello LLVM install only ships the compiler binaries and
@@ -27,6 +28,7 @@ if [ ! -f "$LLVM_CMAKE_DIR/LLVMConfig.cmake" ] || \
        [ -f "$cand/lib/cmake/clang/ClangConfig.cmake" ]; then
       LLVM_CMAKE_DIR="$cand/lib/cmake/llvm"
       CLANG_CMAKE_DIR="$cand/lib/cmake/clang"
+      LLVM_BUILD_DIR="$cand"
       break
     fi
   done
@@ -78,10 +80,30 @@ ninja -C "$LLDB_BUILD" install-lldb install-liblldb
 # configuring a nested NATIVE LLVM build.
 install -m 0755 "$LLDB_BUILD/bin/lldb-tblgen" "$MORELLO_SDK/bin/lldb-tblgen"
 
-if [ ! -x "$MORELLO_SDK/bin/lldb" ] || [ ! -x "$MORELLO_SDK/bin/lldb-tblgen" ]; then
-  echo "Host lldb/lldb-tblgen was not installed into $MORELLO_SDK/bin" >&2
-  exit 1
+# A minimal Morello LLVM install does not necessarily ship llvm-tblgen or
+# clang-tblgen, which the cross lldb-server build needs as host tools.
+if [ -z "$LLVM_BUILD_DIR" ]; then
+  for cand in "$CHERI_ROOT"/build/*llvm*build; do
+    if [ -x "$cand/bin/llvm-tblgen" ] && [ -x "$cand/bin/clang-tblgen" ]; then
+      LLVM_BUILD_DIR="$cand"
+      break
+    fi
+  done
 fi
+if [ -n "$LLVM_BUILD_DIR" ]; then
+  for tool in llvm-tblgen clang-tblgen; do
+    if [ -x "$LLVM_BUILD_DIR/bin/$tool" ]; then
+      install -m 0755 "$LLVM_BUILD_DIR/bin/$tool" "$MORELLO_SDK/bin/$tool"
+    fi
+  done
+fi
+
+for tool in lldb llvm-tblgen clang-tblgen lldb-tblgen; do
+  if [ ! -x "$MORELLO_SDK/bin/$tool" ]; then
+    echo "Host $tool was not installed into $MORELLO_SDK/bin" >&2
+    exit 1
+  fi
+done
 if [ ! -e "$MORELLO_SDK/lib/liblldb.so.17git" ] && [ ! -e "$MORELLO_SDK/lib/liblldb.so.17.0.0git" ]; then
   echo "Host liblldb was not installed into $MORELLO_SDK/lib" >&2
   exit 1
