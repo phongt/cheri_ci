@@ -15,9 +15,25 @@ if [ ! -f "$LLDB_SRC/CMakeLists.txt" ]; then
   echo "Missing Morello LLDB source at $LLDB_SRC" >&2
   exit 1
 fi
-if [ ! -f "$MORELLO_SDK/lib/cmake/llvm/LLVMConfig.cmake" ] || \
-   [ ! -f "$MORELLO_SDK/lib/cmake/clang/ClangConfig.cmake" ]; then
-  echo "Missing installed LLVM/Clang CMake configs in $MORELLO_SDK" >&2
+LLVM_CMAKE_DIR="${LLDB_LLVM_CMAKE_DIR:-$MORELLO_SDK/lib/cmake/llvm}"
+CLANG_CMAKE_DIR="${LLDB_CLANG_CMAKE_DIR:-$MORELLO_SDK/lib/cmake/clang}"
+if [ ! -f "$LLVM_CMAKE_DIR/LLVMConfig.cmake" ] || \
+   [ ! -f "$CLANG_CMAKE_DIR/ClangConfig.cmake" ]; then
+  # A minimal Morello LLVM install only ships the compiler binaries and
+  # resource headers, not the CMake package configs/static libraries.  Use the
+  # matching Morello LLVM build tree produced by cheribuild when available.
+  for cand in "$CHERI_ROOT"/build/*llvm*build; do
+    if [ -f "$cand/lib/cmake/llvm/LLVMConfig.cmake" ] && \
+       [ -f "$cand/lib/cmake/clang/ClangConfig.cmake" ]; then
+      LLVM_CMAKE_DIR="$cand/lib/cmake/llvm"
+      CLANG_CMAKE_DIR="$cand/lib/cmake/clang"
+      break
+    fi
+  done
+fi
+if [ ! -f "$LLVM_CMAKE_DIR/LLVMConfig.cmake" ] || \
+   [ ! -f "$CLANG_CMAKE_DIR/ClangConfig.cmake" ]; then
+  echo "Missing LLVM/Clang CMake configs in $MORELLO_SDK and under $CHERI_ROOT/build" >&2
   exit 1
 fi
 if ! command -v clang >/dev/null 2>&1 || ! command -v clang++ >/dev/null 2>&1; then
@@ -44,8 +60,8 @@ cmake -G Ninja -S "$LLDB_SRC" -B "$LLDB_BUILD" \
   -DCMAKE_C_COMPILER=clang \
   -DCMAKE_CXX_COMPILER=clang++ \
   -DCMAKE_INSTALL_PREFIX="$MORELLO_SDK" \
-  -DLLVM_DIR="$MORELLO_SDK/lib/cmake/llvm" \
-  -DClang_DIR="$MORELLO_SDK/lib/cmake/clang" \
+  -DLLVM_DIR="$LLVM_CMAKE_DIR" \
+  -DClang_DIR="$CLANG_CMAKE_DIR" \
   -DPython3_EXECUTABLE="$(command -v python3)" \
   -DLLVM_ENABLE_ASSERTIONS=ON \
   -DLLDB_INCLUDE_TESTS=OFF \
