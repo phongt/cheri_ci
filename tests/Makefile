@@ -40,7 +40,7 @@ CC          := $(SDK_BIN)/clang
 CXX         := $(SDK_BIN)/clang++
 READELF     := $(SDK_BIN)/llvm-readelf
 LLDB        ?= $(SDK_BIN)/lldb
-LLDB_SERVER ?= $(PURECAP_SYSROOT)/usr/bin/lldb-server
+LLDB_SERVER ?= $(SYSROOT)/usr/bin/lldb-server
 LLDB_HOST_PORT ?= 12345
 
 C_INC       := -nostdinc \
@@ -286,9 +286,6 @@ test: rootfs
 	@echo "=== All $(ABI) smoke tests passed ==="
 
 lldb-rootfs: all $(lastword $(MAKEFILE_LIST))
-	@if [ "$(ABI)" != "purecap" ]; then \
-		echo "Error: lldb-rootfs is only supported for ABI=purecap" >&2; exit 1; \
-	fi
 	@if [ ! -x "$(LLDB_SERVER)" ]; then \
 		echo "Error: lldb-server not found at $(LLDB_SERVER)" >&2; exit 1; \
 	fi
@@ -316,10 +313,10 @@ test-lldb: lldb-rootfs
 		echo "Error: qemu-system-morello not found. Run with: make -f $(lastword $(MAKEFILE_LIST)) test-lldb QEMU=/path/to/qemu-system-morello"; \
 		exit 1; \
 	fi
-	@echo "=== Running purecap remote LLDB smoke test ==="
+	@echo "=== Running $(ABI) remote LLDB smoke test ==="
 	$(SRC_DIR)/lldb-smoke.sh "$(QEMU)" "$(QEMU_DATA_DIR)" "$(KERNEL)" "$(LLDB_INITRD)" \
 		"$(LLDB)" "$(BUILD_DIR)/smoke_c" "$(LLDB_HOST_PORT)" "$(QEMU_TIMEOUT)" \
-		"$(LLDB_QEMU_LOG)" "$(LLDB_CLIENT_LOG)"
+		"$(LLDB_QEMU_LOG)" "$(LLDB_CLIENT_LOG)" "$(ABI)"
 
 clean:
 	rm -rf $(BUILD_DIR)

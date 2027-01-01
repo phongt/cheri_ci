@@ -260,7 +260,7 @@ jobs:
           test "$(git -C "$CHERI_ROOT/morello-llvm-project" rev-parse HEAD)" = "$LLVM_REF"
       - name: Build static AArch64 lldb-server for purecap guest
         run: |
-          ci/in-docker.sh ci/build-purecap-lldb-server.sh
+          ci/in-docker.sh ci/build-lldb-server.sh purecap
           rm -rf "$CHERI_ROOT/output/cheri-alliance-sdk/linux/linux-morello-aarch64" \
                  "$CHERI_ROOT/output/cheri-alliance-sdk/linux/aarch64-resource-dir"
           df -h /
@@ -457,6 +457,19 @@ jobs:
         run: docker build --pull -t cheri-build ci/
       - name: Build plain AArch64 sysroot and rootfs
         run: ci/in-docker.sh ci/build-aarch64-sysroot.sh
+      - name: Fetch pinned Morello LLVM sources for lldb-server
+        run: |
+          rm -rf "$CHERI_ROOT/morello-llvm-project"
+          git init -q "$CHERI_ROOT/morello-llvm-project"
+          git -C "$CHERI_ROOT/morello-llvm-project" remote add origin https://git.morello-project.org/morello/llvm-project.git
+          git -C "$CHERI_ROOT/morello-llvm-project" fetch --depth 1 origin "$LLVM_REF"
+          git -C "$CHERI_ROOT/morello-llvm-project" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$CHERI_ROOT/morello-llvm-project" rev-parse HEAD)" = "$LLVM_REF"
+      - name: Build static AArch64 lldb-server for plain AArch64 guest
+        run: |
+          ci/in-docker.sh ci/build-lldb-server.sh aarch64
+          df -h /
+          ci/in-docker.sh ccache -s
       - name: Record versions
         run: |
           {
@@ -526,14 +539,14 @@ jobs:
           ci/check-symlinks.sh "$REL_ROOT/output"
           CHERI_ROOT="$REL_ROOT" ci/in-docker.sh make -f tests/Makefile \
             ABI=aarch64 BUILD_DIR=build_verify_aarch64 CHERI_ROOT=/cheri \
-            clean all verify test
+            clean all verify test test-lldb
       - name: Publish release asset
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES=$(cat <<'EOF'
-          Plain AArch64 (no CHERI capabilities) sysroot/rootfs built with the same Morello LLVM 17 and QEMU smoke-tested on the shared purecap Morello kernel (`CONFIG_COMPAT64=y`). Includes `morello-sdk` (with host `lldb`/`liblldb`), `qemu-system-morello`, `share/qemu`, the purecap `boot/Image`, and `aarch64-resource-dir`, and this exact tarball was re-verified from a clean-room extraction before publishing.
+          Plain AArch64 (no CHERI capabilities) sysroot/rootfs built with the same Morello LLVM 17 and QEMU smoke-tested on the shared purecap Morello kernel (`CONFIG_COMPAT64=y`). Includes `morello-sdk` (with host `lldb`/`liblldb`), a static AArch64 `lldb-server` in the guest sysroot/initramfs for remote LLDB debugging of plain AArch64 userspace, `qemu-system-morello`, `share/qemu`, the purecap `boot/Image`, and `aarch64-resource-dir`, and this exact tarball was re-verified from a clean-room extraction before publishing.
 
           ### Verify checksum
           ```sh
@@ -553,6 +566,7 @@ jobs:
           make -f tests/Makefile ABI=aarch64 CHERI_ROOT="$PWD/cheri-root" clean all verify test
           ```
           Expected: `AARCH64_SMOKE_PASS` (`oob` is intentionally not trapped without purecap bounds; `segv` prints `SIGSEGV si_code=` and exits 139).
+          Remote LLDB smoke test: `make -f tests/Makefile ABI=aarch64 CHERI_ROOT="$PWD/cheri-root" test-lldb` (expected `LLDB_SMOKE_PASS`; uses host `morello-sdk/bin/lldb` and guest `lldb-server` over QEMU user networking).
 
           Loader symlinks are relative to their sysroot (`ld-musl-*.so* -> libc.so`).
           Exact source revisions are recorded in the attached `versions.txt` (machine-readable `manifest.json` is also attached).

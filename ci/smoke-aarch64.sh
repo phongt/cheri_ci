@@ -21,3 +21,4 @@ make "${MAKE_ARGS[@]}" clean
 make "${MAKE_ARGS[@]}"
 make "${MAKE_ARGS[@]}" verify
 make "${MAKE_ARGS[@]}" test
+make "${MAKE_ARGS[@]}" test-lldb

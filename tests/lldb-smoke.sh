@@ -1,6 +1,7 @@
 #!/bin/bash
-# Boot QEMU with a purecap lldb-server inside the guest and drive it from a
+# Boot QEMU with an lldb-server inside the guest and drive it from a
 # host lldb client over QEMU user-mode networking (hostfwd -> guest:1234).
+# Supports both the purecap and plain AArch64 ABI tracks.
 #
 # Arguments:
 #   $1 qemu-system-morello binary
@@ -8,11 +9,12 @@
 #   $3 kernel Image
 #   $4 initrd
 #   $5 host lldb binary
-#   $6 host-side path to the purecap test binary (mounted at /usr/bin/smoke_c)
+#   $6 host-side path to the test binary (mounted at /usr/bin/smoke_c)
 #   $7 host TCP port forwarded to guest port 1234
 #   $8 timeout seconds
 #   $9 QEMU serial log
 #   $10 lldb client log
+#   $11 ABI (purecap or aarch64)
 set -euo pipefail
 
 QEMU="$1"
@@ -25,6 +27,20 @@ HOST_PORT="$7"
 TIMEOUT="${8:-300}"
 QEMU_LOG="$9"
 CLIENT_LOG="${10}"
+ABI="${11:-purecap}"
+
+case "$ABI" in
+  purecap)
+    REGISTER_ARGS="c0 pcc ddc"
+    ;;
+  aarch64)
+    REGISTER_ARGS="x0 sp pc"
+    ;;
+  *)
+    echo "Unsupported ABI '$ABI' (expected purecap or aarch64)" >&2
+    exit 2
+    ;;
+esac
 
 mkdir -p "$(dirname "$QEMU_LOG")" "$(dirname "$CLIENT_LOG")"
 rm -f "$QEMU_LOG" "$CLIENT_LOG"
@@ -80,7 +96,7 @@ timeout 90 "$LLDB" --batch \
   -o "gdb-remote 127.0.0.1:$HOST_PORT" \
   -o "breakpoint set --name main" \
   -o "continue" \
-  -o "register read c0 pcc ddc" \
+  -o "register read $REGISTER_ARGS" \
   -o "thread backtrace" \
   -o "process kill" >"$CLIENT_LOG" 2>&1 || true
 
@@ -91,12 +107,21 @@ if ! grep -q "stop reason = breakpoint" "$CLIENT_LOG"; then
   cat "$QEMU_LOG" >&2 || true
   exit 1
 fi
-if ! grep -qE '^[[:space:]]*pcc =' "$CLIENT_LOG"; then
-  echo "LLDB did not report the pcc capability register" >&2
-  exit 1
-fi
-if ! grep -qE '^[[:space:]]*c0 =' "$CLIENT_LOG"; then
-  echo "LLDB did not report the c0 capability register" >&2
-  exit 1
+if [ "$ABI" = "purecap" ]; then
+  if ! grep -qE '^[[:space:]]*pcc =' "$CLIENT_LOG"; then
+    echo "LLDB did not report the pcc capability register" >&2
+    exit 1
+  fi
+  if ! grep -qE '^[[:space:]]*c0 =' "$CLIENT_LOG"; then
+    echo "LLDB did not report the c0 capability register" >&2
+    exit 1
+  fi
+else
+  for reg in x0 sp pc; do
+    if ! grep -qE "^[[:space:]]*${reg} =" "$CLIENT_LOG"; then
+      echo "LLDB did not report the ${reg} register" >&2
+      exit 1
+    fi
+  done
 fi
 echo "LLDB_SMOKE_PASS"
