@@ -13,3 +13,19 @@ index d956fb8d632a..7fb1c675cb6a 100644
          getHashValue(std::make_pair(V.size(), V.getData()));
    }
    static bool isEqual(const BitVector &LHS, const BitVector &RHS) {
+diff --git a/llvm/lib/Support/SmallVector.cpp b/llvm/lib/Support/SmallVector.cpp
+index 415a034a695e..9b19acc65803 100644
+--- a/llvm/lib/Support/SmallVector.cpp
++++ b/llvm/lib/Support/SmallVector.cpp
+@@ -60,9 +60,11 @@ static_assert(sizeof(SmallVector<void *, 1>) ==
+               "wasted space in SmallVector size 1");
+ #endif
+ 
++#ifndef __CHERI_PURE_CAPABILITY__
+ static_assert(sizeof(SmallVector<char, 0>) ==
+                   sizeof(void *) * 2 + sizeof(void *),
+               "1 byte elements have word-sized type for size and capacity");
++#endif
+ 
+ /// Report that MinSize doesn't fit into this vector's size type. Throws
+ /// std::length_error or calls report_fatal_error.
