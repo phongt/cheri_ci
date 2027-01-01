@@ -68,6 +68,7 @@ cmake -G Ninja -S "$SRC/llvm" -B "$BUILD" \
   -DLLVM_ENABLE_LIBCXX=ON \
   -DLLVM_ENABLE_PROJECTS="llvm;clang;lldb" \
   -DLLVM_TARGETS_TO_BUILD=AArch64 \
+  -DLLVM_HOST_TRIPLE="$TRIPLE" \
   -DLLVM_DEFAULT_TARGET_TRIPLE="$TRIPLE" \
   -DLLVM_TABLEGEN="$SDK/llvm-tblgen" \
   -DCLANG_TABLEGEN="$SDK/clang-tblgen" \

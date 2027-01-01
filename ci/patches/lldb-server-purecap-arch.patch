@@ -61,3 +61,72 @@ index 2de22e5139b2..a2754e7c5ee1 100644
  }
  
  NativeRegisterContextLinux_arm64::NativeRegisterContextLinux_arm64(
+diff --git a/lldb/source/Plugins/Process/POSIX/NativeProcessELF.cpp b/lldb/source/Plugins/Process/POSIX/NativeProcessELF.cpp
+index bfd024c7e9f8..5bb8dbfebc07 100644
+--- a/lldb/source/Plugins/Process/POSIX/NativeProcessELF.cpp
++++ b/lldb/source/Plugins/Process/POSIX/NativeProcessELF.cpp
+@@ -20,9 +20,21 @@ NativeProcessELF::GetAuxValue(enum AuxVector::EntryType type) {
+     auto buffer_or_error = GetAuxvData();
+     if (!buffer_or_error)
+       return std::nullopt;
+-    DataExtractor auxv_data(buffer_or_error.get()->getBufferStart(),
+-                            buffer_or_error.get()->getBufferSize(),
+-                            GetByteOrder(), GetAddressByteSize());
++    llvm::StringRef raw = buffer_or_error.get()->getBuffer();
++    std::string normalized;
++    if (GetArchitecture().IsAArch64MorelloPureCapABI()) {
++      // Morello purecap /proc/<pid>/auxv uses 16-byte capability stack items
++      // for both type and value; expose the low 64-bit values as normal ELF64
++      // auxv pairs for AuxVector.
++      normalized.reserve(raw.size() / 2);
++      for (size_t i = 0; i + 32 <= raw.size(); i += 32) {
++        normalized.append(raw.data() + i, 8);
++        normalized.append(raw.data() + i + 16, 8);
++      }
++      raw = normalized;
++    }
++    DataExtractor auxv_data(raw.data(), raw.size(), GetByteOrder(),
++                            GetAddressByteSize());
+     m_aux_vector = std::make_unique<AuxVector>(auxv_data);
+   }
+ 
+diff --git a/lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationServerLLGS.cpp b/lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationServerLLGS.cpp
+index a8312444fb94..ff4eda81a80d 100644
+--- a/lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationServerLLGS.cpp
++++ b/lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationServerLLGS.cpp
+@@ -3186,6 +3186,19 @@ GDBRemoteCommunicationServerLLGS::ReadXferObject(llvm::StringRef object,
+     auto buffer_or_error = m_current_process->GetAuxvData();
+     if (!buffer_or_error)
+       return llvm::errorCodeToError(buffer_or_error.getError());
++    if (m_current_process->GetArchitecture().IsAArch64MorelloPureCapABI()) {
++      // Morello purecap /proc/<pid>/auxv uses 16-byte capability stack items
++      // for both type and value; normalize to standard 64-bit auxv pairs for
++      // the remote client.
++      llvm::StringRef raw = (*buffer_or_error)->getBuffer();
++      std::string normalized;
++      normalized.reserve(raw.size() / 2);
++      for (size_t i = 0; i + 32 <= raw.size(); i += 32) {
++        normalized.append(raw.data() + i, 8);
++        normalized.append(raw.data() + i + 16, 8);
++      }
++      return llvm::MemoryBuffer::getMemBufferCopy(normalized, "auxv");
++    }
+     return std::move(*buffer_or_error);
+   }
+ 
+diff --git a/llvm/lib/TargetParser/Host.cpp b/llvm/lib/TargetParser/Host.cpp
+index 518c859b11cc..ea31bfcf709d 100644
+--- a/llvm/lib/TargetParser/Host.cpp
++++ b/llvm/lib/TargetParser/Host.cpp
+@@ -1917,7 +1917,10 @@ static Triple withHostArch(Triple T) {
+ #endif
+ 
+ std::string sys::getProcessTriple() {
+-  std::string TargetTripleString = updateTripleOSVersion(LLVM_HOST_TRIPLE);
++  // Cross-compiled lldb-server runs on the target Linux guest, so report the
++  // target default triple rather than the build host triple when the build
++  // explicitly sets a target default triple.
++  std::string TargetTripleString = updateTripleOSVersion(LLVM_DEFAULT_TARGET_TRIPLE);
+   Triple PT(Triple::normalize(TargetTripleString));
+ 
+ #if __APPLE__
