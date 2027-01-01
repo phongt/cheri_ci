@@ -10,6 +10,7 @@
 # purecap Linux userspace and inspect capability registers.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 SRC="${LLDB_SERVER_SRC:-$CHERI_ROOT/morello-llvm-project}"
 BUILD="${LLDB_SERVER_BUILD_DIR:-$CHERI_ROOT/build/lldb-server-aarch64-build}"
