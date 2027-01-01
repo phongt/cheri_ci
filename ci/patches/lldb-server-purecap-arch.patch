@@ -1,3 +1,17 @@
+diff --git a/lldb/source/Plugins/Process/Linux/NativeProcessLinux.cpp b/lldb/source/Plugins/Process/Linux/NativeProcessLinux.cpp
+index bc7fbead8f47..560e793a8b5a 100644
+--- a/lldb/source/Plugins/Process/Linux/NativeProcessLinux.cpp
++++ b/lldb/source/Plugins/Process/Linux/NativeProcessLinux.cpp
+@@ -2007,7 +2007,8 @@ Status NativeProcessLinux::PtraceWrapper(int req, lldb::pid_t pid, void *addr,
+   errno = 0;
+   if (req == PTRACE_GETREGSET || req == PTRACE_SETREGSET)
+     ret = ptrace(static_cast<__ptrace_request>(req), static_cast<::pid_t>(pid),
+-                 *(unsigned int *)addr, data);
++                 reinterpret_cast<void *>(static_cast<uintptr_t>(*(unsigned int *)addr)),
++                 data);
+   else
+     ret = ptrace(static_cast<__ptrace_request>(req), static_cast<::pid_t>(pid),
+                  addr, data);
 diff --git a/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp b/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp
 index 2de22e5139b2..a2754e7c5ee1 100644
 --- a/lldb/source/Plugins/Process/Linux/NativeRegisterContextLinux_arm64.cpp
