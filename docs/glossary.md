@@ -27,7 +27,7 @@ Plain-language definitions for the ABI, platform, build, and CI terms used in th
 - **Sysroot vs rootfs vs initramfs** — the *sysroot* is the target headers/libraries used at compile and link time; the *rootfs* is the runtime directory tree (BusyBox plus C/C++ runtime libraries) that gets packed into the bootable *initramfs* (`boot/initramfs.cpio.gz`).
 - **compiler-rt builtins** — low-level compiler support library (`libclang_rt.builtins-aarch64.a`) built from `morello-llvm-project/compiler-rt/lib/builtins` and installed in each sysroot's `lib/linux/`.
 - **Clang resource-dir / `aarch64-resource-dir`** — where Clang looks for its internal headers and builtins. Plain AArch64 uses the dedicated `cheri-alliance-sdk/linux/aarch64-resource-dir` (passed via `-resource-dir=`) so its non-capability builtins do not collide with the purecap builtins in `morello-sdk/lib/clang/17/lib`.
-- **ccache** — compiler cache mounted at `/ccache` by `ci/in-docker.sh` with `CCACHE_MAXSIZE=4G`; one cache per CI job (`.ccache-llvm`, `.ccache-purecap`, `.ccache-aarch64`).
+- **ccache** — compiler cache mounted at `/ccache` by `ci/in-docker.sh` with `CCACHE_MAXSIZE=8G` and `CCACHE_COMPILERCHECK=content`; one cache per CI job (`.ccache-llvm`, `.ccache-purecap`, `.ccache-aarch64`).
 - **musl (`--enable-morello` on/off)** — C library built from `CHERI-Alliance/musl`: purecap builds enable `--enable-morello`, while `ci/build-aarch64-sysroot.sh` configures plain AArch64 musl **without** it.
 
 ## CI terms
