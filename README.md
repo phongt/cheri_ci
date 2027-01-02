@@ -18,7 +18,7 @@ The single active workflow is [`.github/workflows/cheri-dual-abi.yml`](.github/w
 
 ### Ccache
 
-`ci/in-docker.sh` mounts `$CCACHE_DIR` into the build container at `/ccache` with `CCACHE_MAXSIZE=4G` (overridable), and `actions/cache` restores/saves one ccache per job (`.ccache-llvm` for `base`, `.ccache-purecap` for `purecap`, `.ccache-aarch64` for `aarch64`). Cache keys include `ci/**` and `.github/workflows/cheri-dual-abi.yml`.
+`ci/in-docker.sh` mounts `$CCACHE_DIR` into the build container at `/ccache` with `CCACHE_MAXSIZE=8G` and `CCACHE_COMPILERCHECK=content` (both overridable), and `actions/cache` restores/saves one ccache per job (`.ccache-llvm` for `base`, `.ccache-purecap` for `purecap`, `.ccache-aarch64` for `aarch64`). Using `CCACHE_COMPILERCHECK=content` keeps cached objects valid across jobs even though `base` rebuilds and reinstalls `morello-sdk/bin/clang` with a new timestamp on every run. Cache keys include `ci/**` and `.github/workflows/cheri-dual-abi.yml`.
 
 All compiled components now go through ccache: LLVM, the purecap Linux kernel, CHERI Alliance QEMU, musl, compiler-rt builtins, C++ runtimes, and BusyBox (both purecap and plain AArch64). `ccache -s` is printed at the end of relevant build steps.
 
